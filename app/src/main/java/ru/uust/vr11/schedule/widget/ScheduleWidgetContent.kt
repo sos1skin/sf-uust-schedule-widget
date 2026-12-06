@@ -441,7 +441,8 @@ private fun NextLessonItem(lesson: Lesson, palette: WidgetPalette) {
         modifier = GlanceModifier
             .fillMaxWidth()
             // 4 dp сверху и снизу — между парами получается 8 dp без линии.
-            .padding(vertical = 4.dp),
+            // 6 dp справа — чтобы системный скроллбар списка не наезжал на кабинет.
+            .padding(top = 4.dp, bottom = 4.dp, end = 6.dp),
     ) {
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             Text(

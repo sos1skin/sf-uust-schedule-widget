@@ -14,11 +14,6 @@ import androidx.glance.appwidget.provideContent
 import ru.uust.vr11.schedule.MainActivity
 import ru.uust.vr11.schedule.data.ScheduleRepository
 import ru.uust.vr11.schedule.data.SettingsStore
-import ru.uust.vr11.schedule.domain.ScheduleLogic
-import ru.uust.vr11.schedule.domain.SelectedDay
-import ru.uust.vr11.schedule.model.ScheduleData
-import ru.uust.vr11.schedule.model.WidgetSettings
-import java.time.LocalDateTime
 
 /**
  * Сам виджет. Группа берётся из DataStore, расписание — из локального кэша,
@@ -65,7 +60,7 @@ class ScheduleWidget : GlanceAppWidget() {
             if (cached == null || repository.isStale(cached)) {
                 ScheduleUpdateWorker.enqueueOnce(context)
             }
-            state = buildState(group.name, cached, settings)
+            state = buildWidgetState(group.name, cached, settings)
         }
 
         provideContent {
@@ -83,48 +78,4 @@ class ScheduleWidget : GlanceAppWidget() {
 
     @Composable
     private fun chooseGroupAction(): Action = actionStartActivity<MainActivity>()
-
-    private fun buildState(
-        groupName: String,
-        data: ScheduleData?,
-        settings: WidgetSettings,
-    ): WidgetUiState {
-        if (data == null) return WidgetUiState.empty(groupName, settings)
-
-        val now = LocalDateTime.now()
-        val selected = ScheduleLogic.selectDay(data, now)
-            ?: return WidgetUiState.empty(groupName, settings)
-
-        val highlight = ScheduleLogic.highlightIndex(selected.day.lessons, now, selected.isToday)
-        val past = selected.day.lessons.indices
-            .filter { ScheduleLogic.isPast(selected.day.lessons[it], now, selected.isToday) }
-            .toSet()
-
-        // Пара идёт прямо сейчас — заголовок «СЕЙЧАС ИДЁТ».
-        val ongoing = ScheduleLogic.isOngoing(selected.day.lessons, now, selected.isToday)
-
-        val updatedLabel = ScheduleLogic.formatUpdatedAt(data.updatedAt)
-        val statusLabel = buildString {
-            append(if (selected.isToday) "Сегодня" else "Далее")
-            if (updatedLabel.isNotBlank()) append(" · $updatedLabel")
-        }
-
-        return WidgetUiState(
-            groupName = groupName,
-            shortDayLabel = ScheduleLogic.formatShortWeekday(selected.day.date),
-            dayLabel = ScheduleLogic.formatDayLabel(selected.day.date),
-            statusLabel = statusLabel,
-            lessons = selected.day.lessons,
-            highlightIndex = highlight,
-            pastIndexes = past,
-            hasData = true,
-            settings = settings,
-            isToday = selected.isToday,
-            ongoing = ongoing,
-            relativeDayLabel = ScheduleLogic.formatRelativeDay(
-                selected.day.date,
-                now.toLocalDate(),
-            ),
-        )
-    }
 }

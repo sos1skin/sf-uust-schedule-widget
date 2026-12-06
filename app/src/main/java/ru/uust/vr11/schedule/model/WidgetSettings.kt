@@ -23,9 +23,13 @@ data class WidgetSettings(
     /** Показывать номера пар («1.», «2.»). */
     val showLessonNumbers: Boolean = false,
 ) {
-    /** Скругление внутренних карточек: пропорционально внешнему, но не больше 12 dp. */
+    /**
+     * Скругление внутренних карточек — 3/4 от внешнего радиуса, без верхнего предела:
+     * так внутренний и внешний контуры остаются концентричными при любом значении
+     * вплоть до [CORNER_MAX].
+     */
     val cardCornerRadius: Int
-        get() = (cornerRadius * 3 / 4).coerceAtMost(12)
+        get() = cornerRadius * 3 / 4
 
     /** Коэффициент непрозрачности 0.2…1.0. */
     val opacityFactor: Float
@@ -34,13 +38,13 @@ data class WidgetSettings(
     companion object {
         const val CORNER_MIN = 0
         const val CORNER_MAX = 28
-        const val CORNER_STEP = 4
+        const val CORNER_STEP = 1
 
         const val OPACITY_MIN = 20
         const val OPACITY_MAX = 100
         const val OPACITY_STEP = 10
 
-        /** Допустимые значения ползунка скругления: 0, 4, 8 … 28. */
+        /** Допустимые значения ползунка скругления: 0, 1, 2 … 28. */
         val CORNER_VALUES: List<Int> =
             (CORNER_MIN..CORNER_MAX step CORNER_STEP).toList()
 

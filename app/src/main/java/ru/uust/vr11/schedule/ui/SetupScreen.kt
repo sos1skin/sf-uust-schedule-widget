@@ -56,13 +56,19 @@ fun SetupScreen(
     onAddWidget: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tap = rememberHapticTap()
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Расписание СФ УУНиТ") },
                 actions = {
-                    TextButton(onClick = onAddWidget) { Text("Виджет") }
+                    TextButton(
+                        onClick = {
+                            tap()
+                            onAddWidget()
+                        },
+                    ) { Text("Виджет") }
                 },
             )
         },
@@ -79,8 +85,14 @@ fun SetupScreen(
             item {
                 FacultySelector(
                     state = state,
-                    onFacultySelected = viewModel::selectFaculty,
-                    onRetry = viewModel::loadFaculties,
+                    onFacultySelected = { faculty ->
+                        tap()
+                        viewModel.selectFaculty(faculty)
+                    },
+                    onRetry = {
+                        tap()
+                        viewModel.loadFaculties()
+                    },
                 )
             }
 
@@ -120,7 +132,10 @@ fun SetupScreen(
                 GroupRow(
                     group = group,
                     selected = state.selectedGroup?.id == group.id,
-                    onClick = { viewModel.selectGroup(group) },
+                    onClick = {
+                        tap()
+                        viewModel.selectGroup(group)
+                    },
                 )
             }
 
@@ -137,7 +152,10 @@ fun SetupScreen(
             item {
                 ScheduleSection(
                     state = state,
-                    onRefresh = viewModel::refresh,
+                    onRefresh = {
+                        tap()
+                        viewModel.refresh()
+                    },
                 )
             }
 
@@ -153,6 +171,8 @@ fun SetupScreen(
                     onTheme = viewModel::setWidgetTheme,
                     onShowTeacher = viewModel::setShowTeacher,
                     onShowNumbers = viewModel::setShowLessonNumbers,
+                    // Живое превью показывает реальные пары выбранной группы.
+                    schedule = state.schedule,
                 )
             }
 

@@ -10,19 +10,30 @@ class WidgetSettingsTest {
 
     @Test
     fun `corner radius snaps to nearest allowed step`() {
-        assertEquals(0, WidgetSettings.snapCorner(1))
-        assertEquals(4, WidgetSettings.snapCorner(5))
-        assertEquals(28, WidgetSettings.snapCorner(99))
-        // Отрицательные и слишком большие значения прижимаются к краям диапазона.
+        assertEquals(1, WidgetSettings.snapCorner(1))
+        assertEquals(5, WidgetSettings.snapCorner(5))
         assertEquals(0, WidgetSettings.snapCorner(-10))
+        // Выше верхней границы — прижимаем к 28, ниже нуля — к 0.
+        assertEquals(28, WidgetSettings.snapCorner(99))
+        assertEquals(28, WidgetSettings.snapCorner(28))
     }
 
     @Test
-    fun `corner values cover 0 to 28 with step 4`() {
-        assertEquals(
-            listOf(0, 4, 8, 12, 16, 20, 24, 28),
-            WidgetSettings.CORNER_VALUES,
-        )
+    fun `corner values cover 0 to 28 with step 1`() {
+        assertEquals(29, WidgetSettings.CORNER_VALUES.size)
+        assertEquals(listOf(0, 1, 2), WidgetSettings.CORNER_VALUES.take(3))
+        assertEquals(listOf(26, 27, 28), WidgetSettings.CORNER_VALUES.takeLast(3))
+        assertEquals((0..28).toList(), WidgetSettings.CORNER_VALUES)
+        assertEquals(WidgetSettings.CORNER_STEP, 1)
+    }
+
+    @Test
+    fun `corner values accept every integer in range`() {
+        // Раньше шаг был 4 dp и значения 5, 7, 13 округлялись к соседним ступеням.
+        // Теперь ручной ввод любого числа от 0 до 28 сохраняется как есть.
+        (WidgetSettings.CORNER_MIN..WidgetSettings.CORNER_MAX).forEach { value ->
+            assertEquals(value, WidgetSettings.snapCorner(value))
+        }
     }
 
     @Test
@@ -34,11 +45,22 @@ class WidgetSettingsTest {
     }
 
     @Test
-    fun `card radius is proportional and capped at twelve`() {
+    fun `card radius is proportional without an upper cap`() {
         assertEquals(0, WidgetSettings(cornerRadius = 0).cardCornerRadius)
         assertEquals(9, WidgetSettings(cornerRadius = 12).cardCornerRadius)
-        // 28 * 3 / 4 = 21, но карточки не скругляем сильнее 12 dp.
-        assertEquals(12, WidgetSettings(cornerRadius = 28).cardCornerRadius)
+        assertEquals(15, WidgetSettings(cornerRadius = 20).cardCornerRadius)
+        // Раньше был потолок 12 dp и карточка переставала скругляться после 16.
+        // Теперь 28 * 3 / 4 = 21 — контуры остаются концентричными.
+        assertEquals(21, WidgetSettings(cornerRadius = 28).cardCornerRadius)
+    }
+
+    @Test
+    fun `card radius stays below outer radius across the whole range`() {
+        (WidgetSettings.CORNER_MIN..WidgetSettings.CORNER_MAX).forEach { outer ->
+            val inner = WidgetSettings(cornerRadius = outer).cardCornerRadius
+            assertTrue("inner $inner должно быть не больше outer $outer", inner <= outer)
+            assertTrue("inner $inner должно быть больше нуля при outer $outer", inner >= 0)
+        }
     }
 
     @Test
