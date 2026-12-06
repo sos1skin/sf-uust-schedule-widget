@@ -56,7 +56,7 @@ fun SetupScreen(
     onAddWidget: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val tap = rememberHapticTap()
+    val haptics = rememberHaptics()
 
     Scaffold(
         topBar = {
@@ -65,7 +65,7 @@ fun SetupScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            tap()
+                            haptics.click()
                             onAddWidget()
                         },
                     ) { Text("Виджет") }
@@ -86,11 +86,11 @@ fun SetupScreen(
                 FacultySelector(
                     state = state,
                     onFacultySelected = { faculty ->
-                        tap()
+                        haptics.click()
                         viewModel.selectFaculty(faculty)
                     },
                     onRetry = {
-                        tap()
+                        haptics.click()
                         viewModel.loadFaculties()
                     },
                 )
@@ -107,7 +107,12 @@ fun SetupScreen(
                         placeholder = { Text("Например, VR") },
                         trailingIcon = {
                             if (state.query.isNotEmpty()) {
-                                TextButton(onClick = { viewModel.updateQuery("") }) { Text("✕") }
+                                TextButton(
+                                    onClick = {
+                                        haptics.click()
+                                        viewModel.updateQuery("")
+                                    },
+                                ) { Text("✕") }
                             }
                         },
                     )
@@ -133,7 +138,7 @@ fun SetupScreen(
                     group = group,
                     selected = state.selectedGroup?.id == group.id,
                     onClick = {
-                        tap()
+                        haptics.click()
                         viewModel.selectGroup(group)
                     },
                 )
@@ -153,7 +158,7 @@ fun SetupScreen(
                 ScheduleSection(
                     state = state,
                     onRefresh = {
-                        tap()
+                        haptics.click()
                         viewModel.refresh()
                     },
                 )

@@ -1,6 +1,7 @@
 package ru.uust.vr11.schedule.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -68,7 +70,7 @@ fun WidgetSettingsSection(
     onShowNumbers: (Boolean) -> Unit,
     schedule: ScheduleData? = null,
 ) {
-    val tap = rememberHapticTap()
+    val haptics = rememberHaptics()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -92,7 +94,7 @@ fun WidgetSettingsSection(
         CornerRadiusSetting(
             settings = settings,
             onChange = onCornerRadius,
-            onTap = tap,
+            haptics = haptics,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -100,7 +102,7 @@ fun WidgetSettingsSection(
         OpacitySetting(
             settings = settings,
             onChange = onOpacity,
-            onTap = tap,
+            haptics = haptics,
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -108,7 +110,7 @@ fun WidgetSettingsSection(
         ThemeSetting(
             settings = settings,
             onChange = onTheme,
-            onTap = tap,
+            haptics = haptics,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -117,7 +119,7 @@ fun WidgetSettingsSection(
             title = "Показывать ФИО преподавателя",
             checked = settings.showTeacher,
             onChange = onShowTeacher,
-            onTap = tap,
+            haptics = haptics,
         )
 
         ToggleSetting(
@@ -125,7 +127,7 @@ fun WidgetSettingsSection(
             subtitle = "Например, «2. 10:10–11:40»",
             checked = settings.showLessonNumbers,
             onChange = onShowNumbers,
-            onTap = tap,
+            haptics = haptics,
         )
     }
 }
@@ -491,13 +493,13 @@ private val DarkPreview = PreviewPalette(
 
 /**
  * Ползунок скругления с шагом 1 dp и ручным вводом точного значения:
- * значение справа — кликабельный чип, открывающий диалог ввода.
+ * плашка справа — кликабельный чип с иконкой карандаша, открывающий диалог ввода.
  */
 @Composable
 private fun CornerRadiusSetting(
     settings: WidgetSettings,
     onChange: (Int) -> Unit,
-    onTap: () -> Unit,
+    haptics: Haptics,
 ) {
     val values = WidgetSettings.CORNER_VALUES
     val index = values.indexOf(settings.cornerRadius).coerceIn(values.indices)
@@ -507,7 +509,7 @@ private fun CornerRadiusSetting(
         title = "Скругление углов",
         value = "${settings.cornerRadius} dp",
         onValueClick = {
-            onTap()
+            haptics.click()
             editing = true
         },
     )
@@ -516,11 +518,13 @@ private fun CornerRadiusSetting(
         value = index.toFloat(),
         onValueChange = { raw ->
             val next = values[raw.roundToInt().coerceIn(values.indices)]
-            // Вибрация только когда ступень действительно сменилась.
-            if (next != settings.cornerRadius) onTap()
+            // Тик — только когда ступень действительно сменилась: иначе вибрация
+            // сливалась бы в непрерывное гудение при ведении пальцем.
+            if (next != settings.cornerRadius) haptics.tick()
             onChange(next)
         },
         valueRange = 0f..(values.size - 1).toFloat(),
+        // 29 ступеней (0…28 dp) → 27 промежуточных шагов.
         steps = (values.size - 2).coerceAtLeast(0),
         modifier = Modifier.fillMaxWidth(),
     )
@@ -532,7 +536,10 @@ private fun CornerRadiusSetting(
             min = WidgetSettings.CORNER_MIN,
             max = WidgetSettings.CORNER_MAX,
             suffix = "dp",
+            haptics = haptics,
             onConfirm = { value ->
+                // Клампим в 0..28 перед сохранением: в DataStore и виджет
+                // не должно попасть значение вне диапазона.
                 onChange(WidgetSettings.snapCorner(value))
                 editing = false
             },
@@ -545,7 +552,7 @@ private fun CornerRadiusSetting(
 private fun OpacitySetting(
     settings: WidgetSettings,
     onChange: (Int) -> Unit,
-    onTap: () -> Unit,
+    haptics: Haptics,
 ) {
     val values = WidgetSettings.OPACITY_VALUES
     val index = values.indexOf(settings.backgroundOpacity).coerceIn(values.indices)
@@ -558,7 +565,7 @@ private fun OpacitySetting(
         value = index.toFloat(),
         onValueChange = { raw ->
             val next = values[raw.roundToInt().coerceIn(values.indices)]
-            if (next != settings.backgroundOpacity) onTap()
+            if (next != settings.backgroundOpacity) haptics.tick()
             onChange(next)
         },
         valueRange = 0f..(values.size - 1).toFloat(),
@@ -567,7 +574,12 @@ private fun OpacitySetting(
     )
 }
 
-/** Диалог ручного ввода числа с клампингом в заданный диапазон. */
+/**
+ * Диалог ручного ввода числа.
+ *
+ * Значение клампится в [min]..[max] при подтверждении, поэтому ввести «7» в поле
+ * для прозрачности (20…100) можно — оно превратится в 20, а не будет отвергнуто.
+ */
 @Composable
 private fun NumberInputDialog(
     title: String,
@@ -575,13 +587,15 @@ private fun NumberInputDialog(
     min: Int,
     max: Int,
     suffix: String,
+    haptics: Haptics,
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf(initial.toString()) }
-    // Пустое поле или мусор — подтверждение недоступно.
     val parsed = text.trim().toIntOrNull()
-    val valid = parsed != null && parsed in min..max
+    // Клампим сразу для подсказки: подтверждение доступно, пока в поле есть цифры.
+    val clamped = parsed?.coerceIn(min, max)
+    val outOfRange = parsed != null && clamped != parsed
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -591,34 +605,44 @@ private fun NumberInputDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { input ->
-                        // Только цифры: минус и точки в этом поле бессмысленны.
-                        text = input.filter { it.isDigit() }.take(2)
+                        // Только цифры: минус, точка и пробел в этом поле бессмысленны.
+                        text = input.filter { it.isDigit() }.take(3)
                     },
                     singleLine = true,
                     label = { Text("От $min до $max $suffix") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     keyboardActions = KeyboardActions(
-                        onDone = { if (valid) onConfirm(parsed!!) },
+                        onDone = { clamped?.let(onConfirm) },
                     ),
                 )
-                if (parsed != null && parsed !in min..max) {
+                if (outOfRange) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Допустимо от $min до $max",
+                        text = "Будет сохранено как $clamped $suffix",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { if (valid) onConfirm(parsed!!) },
-                enabled = valid,
+                onClick = {
+                    clamped?.let {
+                        haptics.click()
+                        onConfirm(it)
+                    }
+                },
+                enabled = clamped != null,
             ) { Text("Готово") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            TextButton(
+                onClick = {
+                    haptics.click()
+                    onDismiss()
+                },
+            ) { Text("Отмена") }
         },
     )
 }
@@ -628,7 +652,7 @@ private fun NumberInputDialog(
 private fun ThemeSetting(
     settings: WidgetSettings,
     onChange: (WidgetTheme) -> Unit,
-    onTap: () -> Unit,
+    haptics: Haptics,
 ) {
     SettingHeader(title = "Цветовая тема виджета", value = null)
 
@@ -644,10 +668,8 @@ private fun ThemeSetting(
             SegmentedButton(
                 selected = index == selectedIndex,
                 onClick = {
-                    if (theme != settings.theme) {
-                        onTap()
-                        onChange(theme)
-                    }
+                    haptics.click()
+                    if (theme != settings.theme) onChange(theme)
                 },
                 shape = SegmentedButtonDefaults.itemShape(
                     index = index,
@@ -670,7 +692,7 @@ private fun ToggleSetting(
     title: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
-    onTap: () -> Unit,
+    haptics: Haptics,
     subtitle: String? = null,
 ) {
     // Вся строка кликабельна: попасть по переключателю на ходу проще.
@@ -678,7 +700,7 @@ private fun ToggleSetting(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                onTap()
+                haptics.click()
                 onChange(!checked)
             }
             .padding(vertical = 4.dp),
@@ -697,7 +719,7 @@ private fun ToggleSetting(
         Switch(
             checked = checked,
             onCheckedChange = { value ->
-                onTap()
+                haptics.click()
                 onChange(value)
             },
         )
@@ -706,7 +728,10 @@ private fun ToggleSetting(
 
 /**
  * Заголовок настройки: название слева, значение справа.
- * Если передан [onValueClick], значение становится кликабельным чипом.
+ *
+ * Если передан [onValueClick], значение становится интерактивным чипом —
+ * с мягкой подложкой, тонкой рамкой и иконкой карандаша, чтобы было видно,
+ * что по нему можно нажать и ввести точное число.
  */
 @Composable
 private fun SettingHeader(
@@ -720,25 +745,45 @@ private fun SettingHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = title, style = MaterialTheme.typography.bodyMedium)
-        if (value != null) {
-            val chipModifier = if (onValueClick != null) {
-                Modifier
-                    .background(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(8.dp),
-                    )
-                    .clickable(onClick = onValueClick)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            } else {
-                Modifier
-            }
+        if (value == null) return@Row
+
+        if (onValueClick == null) {
             Text(
                 text = value,
-                modifier = chipModifier,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
             )
+        } else {
+            Row(
+                modifier = Modifier
+                    .background(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .clickable(onClick = onValueClick)
+                    .padding(start = 10.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                // Карандаш: подсказывает, что значение можно ввести вручную.
+                Text(
+                    text = "✎",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                )
+            }
         }
     }
 }
