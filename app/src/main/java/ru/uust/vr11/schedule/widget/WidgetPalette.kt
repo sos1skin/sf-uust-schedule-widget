@@ -26,6 +26,8 @@ data class WidgetPalette(
     val onPrimaryContainer: Color,
     val secondaryContainer: Color,
     val onSecondaryContainer: Color,
+    /** Цвет тонких обводок: рамка виджета и внутренних карточек. */
+    val outlineVariant: Color,
 )
 
 /** Светлая палитра — читаемая на любых обоях. */
@@ -41,6 +43,7 @@ private val LightPalette = WidgetPalette(
     onPrimaryContainer = Color(0xFF001B3D),
     secondaryContainer = Color(0xFFDCE3F0),
     onSecondaryContainer = Color(0xFF1A1C1E),
+    outlineVariant = Color(0xFF74777F),
 )
 
 /** Тёмная палитра. */
@@ -56,6 +59,7 @@ private val DarkPalette = WidgetPalette(
     onPrimaryContainer = Color(0xFFD7E4FF),
     secondaryContainer = Color(0xFF3A3F47),
     onSecondaryContainer = Color(0xFFE3E2E6),
+    outlineVariant = Color(0xFF8E9199),
 )
 
 /**
@@ -94,5 +98,7 @@ private fun systemPalette(context: Context): WidgetPalette {
         onPrimaryContainer = scheme.onPrimaryContainer.getColor(context),
         secondaryContainer = scheme.secondaryContainer.getColor(context),
         onSecondaryContainer = scheme.onSecondaryContainer.getColor(context),
+        // Glance не отдаёт outlineVariant — берём ближайший системный контур.
+        outlineVariant = scheme.outline.getColor(context),
     )
 }

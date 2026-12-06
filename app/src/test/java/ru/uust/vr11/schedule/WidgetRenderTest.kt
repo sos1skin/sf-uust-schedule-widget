@@ -53,9 +53,43 @@ class WidgetRenderTest {
         end = LocalTime.of(13, 30),
     )
 
+    private val thirdLesson = Lesson(
+        number = "4",
+        type = "Лек",
+        cabinet = "201-ФМИТ",
+        time = "13:50 - 15:20",
+        subject = "Алгоритмы и структуры данных",
+        teacher = "Сидоров С. С.",
+        start = LocalTime.of(13, 50),
+        end = LocalTime.of(15, 20),
+    )
+
+    private val fourthLesson = Lesson(
+        number = "5",
+        type = "Пр",
+        cabinet = "108-ФМИТ",
+        time = "15:30 - 17:00",
+        subject = "Теория вероятностей и математическая статистика",
+        teacher = "Кузнецова К. К.",
+        start = LocalTime.of(15, 30),
+        end = LocalTime.of(17, 0),
+    )
+
+    private val fifthLesson = Lesson(
+        number = "6",
+        type = "Физ",
+        cabinet = "",
+        time = "17:10 - 18:40",
+        subject = "Физическая культура",
+        teacher = "Орлов О. О.",
+        start = LocalTime.of(17, 10),
+        end = LocalTime.of(18, 40),
+    )
+
     private fun state(
         lessons: List<Lesson> = listOf(lesson, secondLesson),
         highlightIndex: Int? = 0,
+        pastIndexes: Set<Int> = emptySet(),
         settings: WidgetSettings = WidgetSettings(),
         isToday: Boolean = true,
         ongoing: Boolean = false,
@@ -67,7 +101,7 @@ class WidgetRenderTest {
         statusLabel = "Сегодня · 09:30",
         lessons = lessons,
         highlightIndex = highlightIndex,
-        pastIndexes = emptySet(),
+        pastIndexes = pastIndexes,
         hasData = true,
         settings = settings,
         isToday = isToday,
@@ -95,13 +129,63 @@ class WidgetRenderTest {
         onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
         onNode(hasTextEqualTo("Сегодня")).assertExists()
 
-        // Правая колонка: «ДАЛЬШЕ» и следующая пара этого дня.
+        // Правая колонка: «ДАЛЬШЕ» и следующая пара — время, кабинет и предмет.
         onNode(hasTextEqualTo("ДАЛЬШЕ")).assertExists()
-        onNode(hasTextEqualTo("12:00 • 412-ФМИТ")).assertExists()
+        onNode(hasTextEqualTo("12:00")).assertExists()
+        onNode(hasTextEqualTo("412-ФМИТ")).assertExists()
         onNode(hasTextEqualTo("Физика")).assertExists()
 
         onNode(hasContentDescriptionEqualTo("Обновить расписание")).assertExists()
     }
+
+    @Test
+    fun `wide widget does not repeat the focus lesson in the next list`() =
+        runGlanceAppWidgetUnitTest {
+            setAppWidgetSize(DpSize(300.dp, 140.dp))
+            provideComposable {
+                ScheduleWidgetContent(
+                    state = state(),
+                    refreshAction = actionRunCallback<RefreshAction>(),
+                    chooseGroupAction = actionStartActivity<MainActivity>(),
+                    context = context,
+                )
+            }
+
+            // Время главной пары живёт только в левой колонке как диапазон,
+            // отдельной строкой «10:10» в «ДАЛЬШЕ» его быть не должно.
+            onNode(hasTextEqualTo("10:10")).assertDoesNotExist()
+            // И предмет тоже не дублируется.
+            onAllNodes(hasTextEqualTo("Математика для разработчиков игр")).assertCountEquals(1)
+        }
+
+    @Test
+    fun `wide widget shows up to three next lessons and a remainder hint`() =
+        runGlanceAppWidgetUnitTest {
+            // Высокая ячейка 4×3: не dense, поэтому справа помещаются 3 пары.
+            setAppWidgetSize(DpSize(300.dp, 220.dp))
+            provideComposable {
+                ScheduleWidgetContent(
+                    state = state(
+                        lessons = listOf(
+                            lesson,
+                            secondLesson,
+                            thirdLesson,
+                            fourthLesson,
+                            fifthLesson,
+                        ),
+                    ),
+                    refreshAction = actionRunCallback<RefreshAction>(),
+                    chooseGroupAction = actionStartActivity<MainActivity>(),
+                    context = context,
+                )
+            }
+
+            onNode(hasTextEqualTo("12:00")).assertExists()
+            onNode(hasTextEqualTo("13:50")).assertExists()
+            onNode(hasTextEqualTo("15:30")).assertExists()
+            // Пятая пара не помещается — вместо неё счётчик.
+            onNode(hasTextEqualTo("+ ещё 1")).assertExists()
+        }
 
     @Test
     fun `wide widget shows current lesson header when lesson is ongoing`() =
@@ -155,6 +239,45 @@ class WidgetRenderTest {
         onNode(hasTextEqualTo("Завтра")).assertExists()
         // Для будущего дня главная пара — первая в списке.
         onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
+    }
+
+    @Test
+    fun `wide widget ignores lesson number prefix for the big time`() =
+        runGlanceAppWidgetUnitTest {
+            setAppWidgetSize(DpSize(300.dp, 140.dp))
+            provideComposable {
+                ScheduleWidgetContent(
+                    state = state(settings = WidgetSettings(showLessonNumbers = true)),
+                    refreshAction = actionRunCallback<RefreshAction>(),
+                    chooseGroupAction = actionStartActivity<MainActivity>(),
+                    context = context,
+                )
+            }
+
+            // В широком режиме время всегда без «2.» — оно должно считываться сразу.
+            onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
+            onNode(hasTextEqualTo("2. 10:10 – 11:40")).assertDoesNotExist()
+        }
+
+    @Test
+    fun `wide widget shows progress dots for the day`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(300.dp, 140.dp))
+        provideComposable {
+            ScheduleWidgetContent(
+                state = state(
+                    highlightIndex = 1,
+                    pastIndexes = setOf(0),
+                    lessons = listOf(lesson, secondLesson, thirdLesson),
+                ),
+                refreshAction = actionRunCallback<RefreshAction>(),
+                chooseGroupAction = actionStartActivity<MainActivity>(),
+                context = context,
+            )
+        }
+
+        // Главной становится вторая пара, а первая уходит в прошедшие.
+        onNode(hasTextEqualTo("12:00 – 13:30")).assertExists()
+        onNode(hasTextEqualTo("13:50")).assertExists()
     }
 
     @Test
@@ -262,19 +385,20 @@ class WidgetRenderTest {
     }
 
     @Test
-    fun `lesson numbers setting adds number prefix`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(150.dp, 150.dp))
-        provideComposable {
-            ScheduleWidgetContent(
-                state = state(settings = WidgetSettings(showLessonNumbers = true)),
-                refreshAction = actionRunCallback<RefreshAction>(),
-                chooseGroupAction = actionStartActivity<MainActivity>(),
-                context = context,
-            )
-        }
+    fun `lesson numbers setting adds number prefix in square mode`() =
+        runGlanceAppWidgetUnitTest {
+            setAppWidgetSize(DpSize(150.dp, 150.dp))
+            provideComposable {
+                ScheduleWidgetContent(
+                    state = state(settings = WidgetSettings(showLessonNumbers = true)),
+                    refreshAction = actionRunCallback<RefreshAction>(),
+                    chooseGroupAction = actionStartActivity<MainActivity>(),
+                    context = context,
+                )
+            }
 
-        onNode(hasTextEqualTo("2. 10:10 – 11:40")).assertExists()
-    }
+            onNode(hasTextEqualTo("2. 10:10 – 11:40")).assertExists()
+        }
 
     @Test
     fun `custom theme and transparency render without system colors`() =

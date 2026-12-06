@@ -8,6 +8,9 @@
     <color name="widget_preview_primary">#1F6FEB</color>
     <color name="widget_preview_on_card">#001B3D</color>
     <color name="widget_preview_on_surface_variant">#44474E</color>
-    <color name="widget_preview_badge">#1F6FEB</color>
-    <color name="widget_preview_on_badge">#FFFFFF</color>
+    <color name="widget_preview_badge">#D7E4FF</color>
+    <color name="widget_preview_on_badge">#001B3D</color>
+    <color name="widget_preview_outline">#4074777F</color>
+    <color name="widget_preview_chip">#1F44474E</color>
+    <color name="widget_preview_divider">#2E74777F</color>
 </resources>

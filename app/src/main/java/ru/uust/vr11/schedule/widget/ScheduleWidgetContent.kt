@@ -2,6 +2,7 @@ package ru.uust.vr11.schedule.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +36,12 @@ import ru.uust.vr11.schedule.R
 import ru.uust.vr11.schedule.model.Lesson
 import ru.uust.vr11.schedule.model.WidgetSettings
 
+/** Толщина «стеклянной» обводки вокруг виджета и внутренних карточек. */
+private val BORDER_WIDTH = 1.dp
+
+/** Прозрачность обводки: заметна на тёмных обоях, но не спорит с контентом. */
+private const val BORDER_ALPHA = 0.25f
+
 /** Всё, что нужно виджету для отрисовки — уже посчитано заранее. */
 data class WidgetUiState(
     val groupName: String,
@@ -56,27 +63,36 @@ data class WidgetUiState(
     /** Подпись дня под временем: «Сегодня», «Завтра», «В понедельник». */
     val relativeDayLabel: String = "",
 ) {
-    /** Главная пара: идущая сейчас, ближайшая следующая или первая в будущем дне. */
-    val focusLesson: Lesson?
+    /**
+     * Индекс главной пары — той, что показывается слева крупным блоком:
+     * идущая сейчас, ближайшая следующая или первая в будущем дне.
+     * `null` — сегодня пары уже закончились, показывать нечего.
+     */
+    val focusIndex: Int?
         get() = when {
-            highlightIndex != null -> lessons.getOrNull(highlightIndex)
-            // Сегодня и подсветки нет — пары уже закончились.
+            highlightIndex != null -> highlightIndex
+            // Сегодня и подсветки нет — все пары позади.
             isToday -> null
-            else -> lessons.firstOrNull()
+            // Будущий день: главная пара — первая в списке.
+            lessons.isNotEmpty() -> 0
+            else -> null
         }
+
+    /** Главная пара, она же «левая колонка» широкого виджета. */
+    val focusLesson: Lesson?
+        get() = focusIndex?.let { lessons.getOrNull(it) }
 
     /** Номер главной пары: "2". */
     val focusNumber: String?
         get() = focusLesson?.number?.takeIf { it.isNotBlank() }
 
-    /** Следующие за главной пары этого дня. */
+    /**
+     * Пары, идущие строго ПОСЛЕ главной, — именно они попадают в блок «ДАЛЬШЕ».
+     * Отсчёт идёт от [focusIndex], поэтому главная пара там не дублируется.
+     */
     val nextLessons: List<Lesson>
         get() {
-            val anchor = when {
-                highlightIndex != null -> highlightIndex
-                isToday -> return emptyList()
-                else -> -1
-            }
+            val anchor = focusIndex ?: return emptyList()
             return lessons.drop(anchor + 1)
         }
 
@@ -166,53 +182,79 @@ fun ScheduleWidgetContent(
         WidgetMode.Wide -> 12.dp
     }
 
+    // Обводка «в один пиксель»: внешний слой — цвет контура, внутренний — фон
+    // виджета. Такой бутерброд даёт ровную рамку без отдельных drawable и
+    // выглядит одинаково на светлых и тёмных обоях.
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(palette.background)
+            .background(palette.outlineVariant.copy(alpha = BORDER_ALPHA))
             .cornerRadius(outerRadius)
-            .padding(padding),
+            .padding(BORDER_WIDTH),
     ) {
-        if (!state.groupSelected) {
-            ChooseGroupPrompt(action = chooseGroupAction, palette = palette)
-            return@Box
-        }
-
-        when {
-            !state.hasData -> CenteredMessage(
-                message = "Нет данных. Нажмите ↻",
-                fontSize = 12,
-                palette = palette,
-            )
-
-            mode == WidgetMode.Tiny -> TinyLayout(state = state, palette = palette)
-
-            state.lessons.isEmpty() -> SquareLayout(
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(palette.background)
+                .cornerRadius((outerRadius - BORDER_WIDTH).coerceAtLeast(0.dp))
+                .padding(padding),
+        ) {
+            WidgetBody(
                 state = state,
                 refreshAction = refreshAction,
-                radius = cardRadius,
+                chooseGroupAction = chooseGroupAction,
                 palette = palette,
-                showGroup = size.width >= 140.dp,
-            )
-
-            mode == WidgetMode.Wide -> WideLayout(
-                state = state,
-                refreshAction = refreshAction,
-                width = (size.width - padding * 2).coerceAtLeast(120.dp),
-                height = (size.height - padding * 2).coerceAtLeast(60.dp),
-                radius = cardRadius,
-                palette = palette,
-            )
-
-            else -> SquareLayout(
-                state = state,
-                refreshAction = refreshAction,
-                radius = cardRadius,
-                palette = palette,
-                showGroup = size.width >= 140.dp,
+                mode = mode,
+                width = size.width,
+                height = size.height,
+                padding = padding,
+                cardRadius = cardRadius,
             )
         }
+    }
+}
+
+/** Содержимое виджета без внешней рамки — по режиму вёрстки. */
+@Composable
+private fun WidgetBody(
+    state: WidgetUiState,
+    refreshAction: Action,
+    chooseGroupAction: Action,
+    palette: WidgetPalette,
+    mode: WidgetMode,
+    width: Dp,
+    height: Dp,
+    padding: Dp,
+    cardRadius: Dp,
+) {
+    when {
+        !state.groupSelected -> ChooseGroupPrompt(action = chooseGroupAction, palette = palette)
+
+        !state.hasData -> CenteredMessage(
+            message = "Нет данных. Нажмите ↻",
+            fontSize = 12,
+            palette = palette,
+        )
+
+        mode == WidgetMode.Tiny -> TinyLayout(state = state, palette = palette)
+
+        mode == WidgetMode.Wide -> WideLayout(
+            state = state,
+            refreshAction = refreshAction,
+            width = (width - padding * 2).coerceAtLeast(120.dp),
+            height = (height - padding * 2).coerceAtLeast(60.dp),
+            radius = cardRadius,
+            palette = palette,
+        )
+
+        else -> SquareLayout(
+            state = state,
+            refreshAction = refreshAction,
+            radius = cardRadius,
+            palette = palette,
+            showGroup = width >= 140.dp,
+        )
     }
 }
 
@@ -237,175 +279,215 @@ private fun WideLayout(
     val maxNext = if (dense) 2 else 3
 
     Row(modifier = GlanceModifier.fillMaxSize()) {
-        // Левая колонка: главная пара
+        /* ---------- Левая колонка: главная пара ---------- */
         Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = state.capsHeader,
-                    modifier = GlanceModifier.defaultWeight(),
-                    style = TextStyle(
-                        ColorProvider(palette.primary),
-                        fontSize = (if (dense) 8 else 9).sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                )
-                Text(
-                    text = state.groupName,
-                    style = TextStyle(
-                        ColorProvider(palette.onSurfaceVariant),
-                        fontSize = 8.sp,
-                    ),
-                    maxLines = 1,
-                )
-                Spacer(modifier = GlanceModifier.width(4.dp))
-                RefreshIcon(action = refreshAction, palette = palette, size = 14.dp)
-            }
+            HeaderRow(
+                state = state,
+                refreshAction = refreshAction,
+                palette = palette,
+                capsSize = if (dense) 8 else 9,
+                showGroup = true,
+            )
 
-            Spacer(modifier = GlanceModifier.height(if (dense) 3.dp else 5.dp))
+            Spacer(modifier = GlanceModifier.height(if (dense) 4.dp else 6.dp))
 
             val focus = state.focusLesson
             if (focus == null) {
                 // Пары на сегодня закончились — заголовок уже говорит «НА СЕГОДНЯ ВСЁ».
-                Spacer(modifier = GlanceModifier.defaultWeight())
                 Text(
                     text = "Пар нет",
                     style = TextStyle(
                         ColorProvider(palette.onSurface),
-                        fontSize = (if (dense) 12 else 14).sp,
+                        fontSize = (if (dense) 13 else 15).sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 2,
                 )
-                Spacer(modifier = GlanceModifier.defaultWeight())
             } else {
                 Text(
                     text = focus.subject,
                     style = TextStyle(
                         ColorProvider(palette.onSurface),
-                        fontSize = (if (dense) 12 else 15).sp,
+                        fontSize = (if (dense) 13 else 15).sp,
                         fontWeight = FontWeight.Bold,
                     ),
-                    maxLines = if (dense) 1 else 2,
+                    maxLines = 2,
                 )
 
-                Spacer(modifier = GlanceModifier.height(3.dp))
+                Spacer(modifier = GlanceModifier.height(4.dp))
 
+                // Тип занятия и аудитория — на мягкой акцентной подложке.
                 LessonBadge(
                     text = badgeText(focus),
                     radius = radius,
-                    palette = palette,
+                    container = palette.primaryContainer,
+                    content = palette.onPrimaryContainer,
                     fontSize = if (dense) 8 else 9,
                 )
 
                 if (state.settings.showTeacher && focus.teacher.isNotBlank()) {
-                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Spacer(modifier = GlanceModifier.height(3.dp))
                     Text(
                         text = focus.teacher,
                         style = TextStyle(
                             ColorProvider(palette.onSurfaceVariant),
-                            fontSize = 8.sp,
+                            fontSize = 9.sp,
                         ),
                         maxLines = 1,
                     )
                 }
+            }
 
-                // Время и точки — к низу колонки.
-                Spacer(modifier = GlanceModifier.defaultWeight())
+            // Время прижимается к низу колонки.
+            Spacer(modifier = GlanceModifier.defaultWeight())
 
+            if (focus != null) {
+                // Номер пары здесь намеренно не выводится: время должно читаться сразу.
                 Text(
-                    text = timeRange(focus, numberOrNull(state)),
+                    text = timeRange(focus),
                     style = TextStyle(
                         ColorProvider(palette.onSurface),
-                        fontSize = (if (dense) 15 else 19).sp,
+                        fontSize = (if (dense) 17 else 20).sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(modifier = GlanceModifier.height(2.dp))
+            }
+
+            // Подпись дня и точки прогресса — в самом низу левой колонки.
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (state.relativeDayLabel.isNotBlank()) {
+                    Text(
+                        text = state.relativeDayLabel,
+                        modifier = GlanceModifier.defaultWeight(),
+                        style = TextStyle(
+                            ColorProvider(palette.onSurfaceVariant),
+                            fontSize = if (dense) 9.sp else 10.sp,
+                        ),
+                        maxLines = 1,
+                    )
+                } else {
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                }
+                ProgressDots(
+                    count = state.lessons.size,
+                    bright = state.brightDots,
+                    palette = palette,
+                )
+            }
+        }
+
+        Spacer(modifier = GlanceModifier.width(gap))
+
+        /* ---------- Правая колонка: что дальше ---------- */
+        BorderedCard(
+            modifier = GlanceModifier.width(rightWidth).fillMaxHeight(),
+            radius = radius,
+            fill = palette.surfaceVariant.copy(alpha = 0.6f),
+            border = palette.outlineVariant.copy(alpha = BORDER_ALPHA),
+            innerPadding = if (dense) 8.dp else 10.dp,
+        ) {
+            Column(modifier = GlanceModifier.fillMaxSize()) {
+                Text(
+                    text = "ДАЛЬШЕ",
+                    style = TextStyle(
+                        ColorProvider(palette.onSurfaceVariant),
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
                 )
 
-                if (state.relativeDayLabel.isNotBlank()) {
+                Spacer(modifier = GlanceModifier.height(if (dense) 4.dp else 6.dp))
+
+                val next = state.nextLessons
+                val shown = next.take(maxNext)
+
+                if (shown.isEmpty()) {
                     Text(
-                        text = state.relativeDayLabel,
+                        text = if (state.isToday) {
+                            "На сегодня больше пар нет 🎉"
+                        } else {
+                            "Больше пар нет"
+                        },
                         style = TextStyle(
                             ColorProvider(palette.onSurfaceVariant),
-                            fontSize = if (dense) 8.sp else 10.sp,
+                            fontSize = if (dense) 9.sp else 10.sp,
                         ),
-                        maxLines = 1,
+                        maxLines = 3,
                     )
-                }
-            }
+                } else {
+                    shown.forEachIndexed { index, lesson ->
+                        NextLessonItem(
+                            lesson = lesson,
+                            palette = palette,
+                            dense = dense,
+                        )
+                        if (index != shown.lastIndex) {
+                            Spacer(modifier = GlanceModifier.height(if (dense) 4.dp else 5.dp))
+                            ThinDivider(color = palette.outlineVariant.copy(alpha = 0.18f))
+                            Spacer(modifier = GlanceModifier.height(if (dense) 4.dp else 5.dp))
+                        }
+                    }
 
-            Spacer(modifier = GlanceModifier.height(if (dense) 3.dp else 5.dp))
-
-            ProgressDots(
-                count = state.lessons.size,
-                bright = state.brightDots,
-                palette = palette,
-            )
-        }
-
-        Spacer(modifier = GlanceModifier.width(gap))
-
-        // Правая колонка: что дальше
-        Column(
-            modifier = GlanceModifier
-                .width(rightWidth)
-                .fillMaxHeight()
-                .background(palette.surfaceVariant.copy(alpha = 0.6f))
-                .cornerRadius(radius)
-                .padding(if (dense) 8.dp else 10.dp),
-        ) {
-            Text(
-                text = "ДАЛЬШЕ",
-                style = TextStyle(
-                    ColorProvider(palette.onSurfaceVariant),
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                maxLines = 1,
-            )
-
-            Spacer(modifier = GlanceModifier.height(if (dense) 3.dp else 6.dp))
-
-            val next = state.nextLessons.take(maxNext)
-            if (next.isEmpty()) {
-                Text(
-                    text = if (state.isToday) "На сегодня больше пар нет 🎉" else "Больше пар нет",
-                    style = TextStyle(
-                        ColorProvider(palette.onSurfaceVariant),
-                        fontSize = if (dense) 8.sp else 10.sp,
-                    ),
-                    maxLines = 3,
-                )
-            } else {
-                next.forEachIndexed { index, lesson ->
-                    Text(
-                        text = nextTimeLabel(lesson),
-                        style = TextStyle(
-                            ColorProvider(palette.onSurfaceVariant),
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = lesson.subject,
-                        style = TextStyle(
-                            ColorProvider(palette.onSurface),
-                            fontSize = if (dense) 9.sp else 11.sp,
-                        ),
-                        maxLines = 1,
-                    )
-                    if (index != next.lastIndex) {
-                        Spacer(modifier = GlanceModifier.height(if (dense) 3.dp else 5.dp))
+                    val rest = next.size - shown.size
+                    if (rest > 0) {
+                        Spacer(modifier = GlanceModifier.height(4.dp))
+                        Text(
+                            text = "+ ещё $rest",
+                            style = TextStyle(
+                                ColorProvider(palette.onSurfaceVariant),
+                                fontSize = 8.sp,
+                            ),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Одна следующая пара в блоке «ДАЛЬШЕ»: время начала акцентом, компактный
+ * бейдж кабинета и предмет в две строки — длинные названия не обрезаются.
+ */
+@Composable
+private fun NextLessonItem(lesson: Lesson, palette: WidgetPalette, dense: Boolean) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = lesson.startLabel,
+            style = TextStyle(
+                ColorProvider(palette.primary),
+                fontSize = if (dense) 10.sp else 11.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+        )
+        if (lesson.cabinet.isNotBlank()) {
+            Spacer(modifier = GlanceModifier.width(5.dp))
+            CabinetChip(text = lesson.cabinet, palette = palette)
+        }
+    }
+
+    Spacer(modifier = GlanceModifier.height(2.dp))
+
+    Text(
+        text = lesson.subject,
+        style = TextStyle(
+            ColorProvider(palette.onSurface),
+            fontSize = if (dense) 11.sp else 12.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        maxLines = 2,
+    )
 }
 
 /* ------------------------------------------------------------------ */
@@ -421,34 +503,13 @@ private fun SquareLayout(
     showGroup: Boolean,
 ) {
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        // Шапка: капс-заголовок, группа и обновление
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = state.capsHeader,
-                modifier = GlanceModifier.defaultWeight(),
-                style = TextStyle(
-                    ColorProvider(palette.primary),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                maxLines = 1,
-            )
-            if (showGroup) {
-                Text(
-                    text = state.groupName,
-                    style = TextStyle(
-                        ColorProvider(palette.onSurfaceVariant),
-                        fontSize = 8.sp,
-                    ),
-                    maxLines = 1,
-                )
-                Spacer(modifier = GlanceModifier.width(4.dp))
-            }
-            RefreshIcon(action = refreshAction, palette = palette, size = 14.dp)
-        }
+        HeaderRow(
+            state = state,
+            refreshAction = refreshAction,
+            palette = palette,
+            capsSize = 9,
+            showGroup = showGroup,
+        )
 
         // Центр: крупно предмет и время
         Box(
@@ -516,7 +577,8 @@ private fun SquareLayout(
                 LessonBadge(
                     text = badge,
                     radius = radius,
-                    palette = palette,
+                    container = palette.primaryContainer,
+                    content = palette.onPrimaryContainer,
                     fontSize = 8,
                 )
             }
@@ -567,6 +629,44 @@ private fun TinyLayout(state: WidgetUiState, palette: WidgetPalette) {
 /* ------------------------------------------------------------------ */
 /* Общие элементы                                                     */
 /* ------------------------------------------------------------------ */
+
+/** Шапка: капс-заголовок, название группы и кнопка обновления. */
+@Composable
+private fun HeaderRow(
+    state: WidgetUiState,
+    refreshAction: Action,
+    palette: WidgetPalette,
+    capsSize: Int,
+    showGroup: Boolean,
+) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = state.capsHeader,
+            modifier = GlanceModifier.defaultWeight(),
+            style = TextStyle(
+                ColorProvider(palette.primary),
+                fontSize = capsSize.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+        )
+        if (showGroup && state.groupName.isNotBlank()) {
+            Text(
+                text = state.groupName,
+                style = TextStyle(
+                    ColorProvider(palette.onSurfaceVariant),
+                    fontSize = 8.sp,
+                ),
+                maxLines = 1,
+            )
+            Spacer(modifier = GlanceModifier.width(4.dp))
+        }
+        RefreshIcon(action = refreshAction, palette = palette, size = 14.dp)
+    }
+}
 
 /** Заглушка виджета, пока группа не выбрана. */
 @Composable
@@ -633,14 +733,54 @@ private fun RefreshIcon(action: Action, palette: WidgetPalette, size: Dp) {
     )
 }
 
+/**
+ * Контейнер с тонкой обводкой.
+ *
+ * Glance не умеет рисовать border напрямую, поэтому рамка — это внешний слой
+ * цвета [border] с внутренним слоем цвета [fill]: разница в [BORDER_WIDTH]
+ * и даёт контур.
+ */
+@Composable
+private fun BorderedCard(
+    modifier: GlanceModifier,
+    radius: Dp,
+    fill: Color,
+    border: Color,
+    innerPadding: Dp,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .background(border)
+            .cornerRadius(radius)
+            .padding(BORDER_WIDTH),
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(fill)
+                .cornerRadius((radius - BORDER_WIDTH).coerceAtLeast(0.dp))
+                .padding(innerPadding),
+        ) {
+            content()
+        }
+    }
+}
+
 /** Плашка «Пр • 305-ФМИТ»: тип занятия и аудитория. */
 @Composable
-private fun LessonBadge(text: String, radius: Dp, palette: WidgetPalette, fontSize: Int) {
+private fun LessonBadge(
+    text: String,
+    radius: Dp,
+    container: Color,
+    content: Color,
+    fontSize: Int,
+) {
     if (text.isBlank()) return
 
     Box(
         modifier = GlanceModifier
-            .background(palette.primary)
+            .background(container)
             .cornerRadius(if (radius > 6.dp) 6.dp else radius)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
@@ -648,13 +788,48 @@ private fun LessonBadge(text: String, radius: Dp, palette: WidgetPalette, fontSi
         Text(
             text = text,
             style = TextStyle(
-                ColorProvider(palette.onPrimary),
+                ColorProvider(content),
                 fontSize = fontSize.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
         )
     }
+}
+
+/** Компактный бейдж кабинета в «ДАЛЬШЕ» — приглушённый, чтобы не спорить со временем. */
+@Composable
+private fun CabinetChip(text: String, palette: WidgetPalette) {
+    if (text.isBlank()) return
+
+    Box(
+        modifier = GlanceModifier
+            .background(palette.onSurfaceVariant.copy(alpha = 0.12f))
+            .cornerRadius(4.dp)
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(
+                ColorProvider(palette.onSurfaceVariant),
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+/** Тонкая линия-разделитель между парами в «ДАЛЬШЕ». */
+@Composable
+private fun ThinDivider(color: Color) {
+    Spacer(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(color),
+    )
 }
 
 /** Точки-индикаторы пар: прошедшие и текущая яркие, будущие полупрозрачные. */
@@ -675,7 +850,7 @@ private fun ProgressDots(count: Int, bright: Int, palette: WidgetPalette) {
                         if (index < brightCount) {
                             palette.primary
                         } else {
-                            palette.primary.copy(alpha = 0.25f)
+                            palette.onSurfaceVariant.copy(alpha = 0.3f)
                         },
                     )
                     .cornerRadius(dotSize / 2),
@@ -693,15 +868,11 @@ private fun badgeText(lesson: Lesson): String =
         .filter { it.isNotBlank() }
         .joinToString(" • ")
 
-/** «10:10 – 11:40» либо «2. 10:10 – 11:40». */
-private fun timeRange(lesson: Lesson, number: String?): String {
+/** «10:10 – 11:40» либо «2. 10:10 – 11:40», если передан номер пары. */
+private fun timeRange(lesson: Lesson, number: String? = null): String {
     val range = "${lesson.startLabel} – ${lesson.endLabel}"
     return if (number.isNullOrBlank()) range else "$number. $range"
 }
-
-/** «12:10 • 305-ФМИТ» — строка следующей пары в правой колонке. */
-private fun nextTimeLabel(lesson: Lesson): String =
-    if (lesson.cabinet.isBlank()) lesson.startLabel else "${lesson.startLabel} • ${lesson.cabinet}"
 
 /** Номер пары для подписи времени, если он включён в настройках. */
 private fun numberOrNull(state: WidgetUiState): String? =

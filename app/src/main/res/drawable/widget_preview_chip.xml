@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Компактный бейдж кабинета в блоке «ДАЛЬШЕ» превью виджета. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/widget_preview_chip" />
+    <corners android:radius="4dp" />
+</shape>
