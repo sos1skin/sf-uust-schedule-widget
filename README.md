@@ -3,7 +3,8 @@
 
 | Виджет 4×2 на рабочем столе | Настройки кастомизации и превью |
 | :---: | :---: |
-| <img src="photo_1_2026-12-06_22-59-27" src="https://github.com/user-attachments/assets/0842c7fe-14d3-4333-803a-e064a4d659e" width="280" /> | <img src="photo_3_2026-12-06_22-59-27" src="https://github.com/user-attachments/assets/e82f39ea-0516-4fa9-b00d-9d62f57c445a" width="280" /> |
+| <img src="<img width="948" height="452" alt="photo_1_2026-12-06_22-59-27" src="https://github.com/user-attachments/assets/aaccd117-c205-4126-8be8-7553f52c592d" />
+" width="280" /> | <img src="photo_3_2026-12-06_22-59-27" src="https://github.com/user-attachments/assets/e82f39ea-0516-4fa9-b00d-9d62f57c445a" width="280" /> |
 
 Android-приложение и настраиваемый виджет рабочего стола с расписанием занятий для **любой** группы СФ УУНиТ. Данные берутся с сайта [edu.str.uust.ru](https://edu.str.uust.ru/), кэшируются локально и показываются в виджете на Jetpack Glance.
 
