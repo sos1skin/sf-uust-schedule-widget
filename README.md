@@ -2,9 +2,10 @@
 
 ## Скриншоты
 
-| Виджет 4×2 на рабочем столе | Настройки кастомизации и превью |
-| :---: | :---: |
-| <img width="320" alt="Виджет 4x2" src="https://github.com/user-attachments/assets/aaccd117-c205-4126-8be8-7553f52c592d" /> | <img width="260" alt="Настройки виджета" src="https://github.com/user-attachments/assets/e82f39ea-0516-4fa9-b00d-9d62f57c445a" /> |
+| Виджет 4×2 на рабочем столе | Компактный виджет 2×2 | Настройки и превью в приложении |
+| :---: | :---: | :---: |
+| <img width="320" alt="Виджет 4x2" src="https://github.com" /> | <img width="200" alt="Виджет 2x2" src="https://github.com" /> | <img width="150" alt="Настройки виджета" src="https://github.com/user-attachments/assets/4101bc49-a129-40ad-8207-03784e160b75" /> |
+
 
 
 Android-приложение и настраиваемый виджет рабочего стола с расписанием занятий для **любой** группы СФ УУНиТ. Данные берутся с сайта [edu.str.uust.ru](https://edu.str.uust.ru/), кэшируются локально и показываются в виджете на Jetpack Glance.
