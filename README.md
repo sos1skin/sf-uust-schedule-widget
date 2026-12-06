@@ -1,11 +1,12 @@
 # Расписание СФ УУНиТ — Приложение и виджет (Jetpack Glance)
 
+[![Скачать APK](https://shields.io)](https://github.com)
+
 ## Скриншоты
 
 | Виджет 4×2 на рабочем столе | Компактный виджет 2×2 | Настройки и превью в приложении |
 | :---: | :---: | :---: |
-| <img width="320" alt="Виджет 4x2" src="https://github.com" /> | <img width="200" alt="Виджет 2x2" src="https://github.com" /> | <img width="150" alt="Настройки виджета" src="https://github.com/user-attachments/assets/4101bc49-a129-40ad-8207-03784e160b75" /> |
-
+| СЮДА_4X2 | СЮДА_2X2 | <img width="150" alt="Настройки виджета" src="https://github.com" /> |
 
 
 Android-приложение и настраиваемый виджет рабочего стола с расписанием занятий для **любой** группы СФ УУНиТ. Данные берутся с сайта [edu.str.uust.ru](https://edu.str.uust.ru/), кэшируются локально и показываются в виджете на Jetpack Glance.
