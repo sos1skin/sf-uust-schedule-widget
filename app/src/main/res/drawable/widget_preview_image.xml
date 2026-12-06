@@ -3,7 +3,7 @@
     Растровое превью для лаунчеров, которые не поддерживают previewLayout
     (Android 11 и ниже, а также некоторые сторонние лаунчеры).
     Векторная миниатюра широкого виджета 4×2: слева главная пара с крупным
-    временем и точками прогресса, справа карточка «ДАЛЬШЕ» с обводкой.
+    временем и точками прогресса, справа карточка со списком следующих пар.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -25,106 +25,118 @@
         android:strokeColor="@color/widget_preview_outline"
         android:strokeWidth="1" />
 
-    <!-- ===== Левая колонка ===== -->
+    <!-- ===== Левая колонка ~46 % ===== -->
 
     <!-- Капс-заголовок «СЛЕДУЮЩАЯ ПАРА · VR11» -->
     <path
         android:fillColor="@color/widget_preview_primary"
-        android:pathData="M12,12 L118,12 A3,3 0 0 1 118,18 L12,18 A3,3 0 0 1 12,12 Z" />
+        android:pathData="M12,12 L104,12 A3,3 0 0 1 104,18 L12,18 A3,3 0 0 1 12,12 Z" />
 
     <!-- Иконка обновления -->
     <path
         android:fillColor="@color/widget_preview_primary"
-        android:pathData="M142,9 A6,6 0 1 1 142,21 A6,6 0 1 1 142,9 Z" />
+        android:pathData="M112,9 A6,6 0 1 1 112,21 A6,6 0 1 1 112,9 Z" />
 
     <!-- Название предмета, две строки -->
     <path
         android:fillColor="@color/widget_preview_on_card"
-        android:pathData="M12,27 L134,27 A3.5,3.5 0 0 1 134,34 L12,34 A3.5,3.5 0 0 1 12,27 Z" />
+        android:pathData="M12,27 L114,27 A3.5,3.5 0 0 1 114,34 L12,34 A3.5,3.5 0 0 1 12,27 Z" />
     <path
         android:fillColor="@color/widget_preview_on_card"
-        android:pathData="M12,38 L96,38 A3.5,3.5 0 0 1 96,45 L12,45 A3.5,3.5 0 0 1 12,38 Z" />
+        android:pathData="M12,38 L84,38 A3.5,3.5 0 0 1 84,45 L12,45 A3.5,3.5 0 0 1 12,38 Z" />
 
     <!-- Бейдж «Пр • 305-ФМИТ» на акцентной подложке -->
     <path
         android:fillColor="@color/widget_preview_badge"
-        android:pathData="M12,51 L74,51 A4,4 0 0 1 78,55 L78,61 A4,4 0 0 1 74,65 L12,65 A4,4 0 0 1 8,61 L8,55 A4,4 0 0 1 12,51 Z" />
+        android:pathData="M12,51 L70,51 A4,4 0 0 1 74,55 L74,61 A4,4 0 0 1 70,65 L12,65 A4,4 0 0 1 8,61 L8,55 A4,4 0 0 1 12,51 Z" />
 
     <!-- Крупное время -->
     <path
         android:fillColor="@color/widget_preview_on_card"
-        android:pathData="M12,86 L112,86 A4,4 0 0 1 112,94 L12,94 A4,4 0 0 1 12,86 Z" />
+        android:pathData="M12,86 L100,86 A4,4 0 0 1 100,94 L12,94 A4,4 0 0 1 12,86 Z" />
 
     <!-- Подпись дня -->
     <path
         android:fillColor="@color/widget_preview_on_surface_variant"
-        android:pathData="M12,100 L46,100 A2.5,2.5 0 0 1 46,105 L12,105 A2.5,2.5 0 0 1 12,100 Z" />
+        android:pathData="M12,100 L42,100 A2.5,2.5 0 0 1 42,105 L12,105 A2.5,2.5 0 0 1 12,100 Z" />
 
     <!-- Точки-индикаторы пар: две яркие, две полупрозрачные -->
     <path
         android:fillColor="@color/widget_preview_primary"
-        android:pathData="M84,100 A3,3 0 1 1 84,106 A3,3 0 1 1 84,100 Z" />
+        android:pathData="M70,100 A3,3 0 1 1 70,106 A3,3 0 1 1 70,100 Z" />
     <path
         android:fillColor="@color/widget_preview_primary"
-        android:pathData="M93,100 A3,3 0 1 1 93,106 A3,3 0 1 1 93,100 Z" />
+        android:pathData="M79,100 A3,3 0 1 1 79,106 A3,3 0 1 1 79,100 Z" />
     <path
-        android:fillColor="@color/widget_preview_chip"
-        android:pathData="M102,100 A3,3 0 1 1 102,106 A3,3 0 1 1 102,100 Z" />
+        android:fillColor="@color/widget_preview_divider"
+        android:pathData="M88,100 A3,3 0 1 1 88,106 A3,3 0 1 1 88,100 Z" />
     <path
-        android:fillColor="@color/widget_preview_chip"
-        android:pathData="M111,100 A3,3 0 1 1 111,106 A3,3 0 1 1 111,100 Z" />
+        android:fillColor="@color/widget_preview_divider"
+        android:pathData="M97,100 A3,3 0 1 1 97,106 A3,3 0 1 1 97,100 Z" />
 
-    <!-- ===== Правая колонка: «ДАЛЬШЕ» ===== -->
+    <!-- ===== Правая карточка ~54 % ===== -->
 
     <path
         android:fillColor="@color/widget_preview_card"
-        android:pathData="M158,10 L268,10 A10,10 0 0 1 278,20 L278,120 A10,10 0 0 1 268,130 L158,130 A10,10 0 0 1 148,120 L148,20 A10,10 0 0 1 158,10 Z" />
+        android:pathData="M144,10 L266,10 A10,10 0 0 1 276,20 L276,120 A10,10 0 0 1 266,130 L144,130 A10,10 0 0 1 134,120 L134,20 A10,10 0 0 1 144,10 Z" />
 
     <!-- Обводка карточки -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M158,10.5 L268,10.5 A9.5,9.5 0 0 1 277.5,20 L277.5,120 A9.5,9.5 0 0 1 268,129.5 L158,129.5 A9.5,9.5 0 0 1 148.5,120 L148.5,20 A9.5,9.5 0 0 1 158,10.5 Z"
+        android:pathData="M144,10.5 L266,10.5 A9.5,9.5 0 0 1 275.5,20 L275.5,120 A9.5,9.5 0 0 1 266,129.5 L144,129.5 A9.5,9.5 0 0 1 134.5,120 L134.5,20 A9.5,9.5 0 0 1 144,10.5 Z"
         android:strokeColor="@color/widget_preview_outline"
         android:strokeWidth="1" />
 
-    <!-- Заголовок «ДАЛЬШЕ» -->
-    <path
-        android:fillColor="@color/widget_preview_on_surface_variant"
-        android:pathData="M156,20 L188,20 A2.5,2.5 0 0 1 188,25 L156,25 A2.5,2.5 0 0 1 156,20 Z" />
-
-    <!-- Первая следующая пара: время акцентом + чип кабинета -->
+    <!-- Первая следующая пара: время слева, кабинет справа -->
     <path
         android:fillColor="@color/widget_preview_primary"
-        android:pathData="M156,32 L182,32 A3,3 0 0 1 182,38 L156,38 A3,3 0 0 1 156,32 Z" />
+        android:pathData="M142,18 L168,18 A3,3 0 0 1 168,24 L142,24 A3,3 0 0 1 142,18 Z" />
     <path
-        android:fillColor="@color/widget_preview_chip"
-        android:pathData="M186,32 L222,32 A2.5,2.5 0 0 1 224.5,34.5 L224.5,35.5 A2.5,2.5 0 0 1 222,38 L186,38 A2.5,2.5 0 0 1 183.5,35.5 L183.5,34.5 A2.5,2.5 0 0 1 186,32 Z" />
+        android:fillColor="@color/widget_preview_on_surface_variant"
+        android:pathData="M222,18 L268,18 A2.5,2.5 0 0 1 268,23 L222,23 A2.5,2.5 0 0 1 222,18 Z" />
 
     <!-- Предмет в две строки -->
     <path
         android:fillColor="@color/widget_preview_on_card"
-        android:pathData="M156,42 L246,42 A2.5,2.5 0 0 1 246,47 L156,47 A2.5,2.5 0 0 1 156,42 Z" />
+        android:pathData="M142,28 L252,28 A2.5,2.5 0 0 1 252,33 L142,33 A2.5,2.5 0 0 1 142,28 Z" />
     <path
         android:fillColor="@color/widget_preview_on_card"
-        android:pathData="M156,50 L206,50 A2.5,2.5 0 0 1 206,55 L156,55 A2.5,2.5 0 0 1 156,50 Z" />
+        android:pathData="M142,36 L206,36 A2.5,2.5 0 0 1 206,41 L142,41 A2.5,2.5 0 0 1 142,36 Z" />
 
     <!-- Разделитель -->
     <path
         android:fillColor="@color/widget_preview_divider"
-        android:pathData="M156,60 L270,60 A0.5,0.5 0 0 1 270,61 L156,61 A0.5,0.5 0 0 1 156,60 Z" />
+        android:pathData="M142,48 L268,48 A0.5,0.5 0 0 1 268,49 L142,49 A0.5,0.5 0 0 1 142,48 Z" />
 
     <!-- Вторая следующая пара -->
     <path
         android:fillColor="@color/widget_preview_primary"
-        android:pathData="M156,68 L182,68 A3,3 0 0 1 182,74 L156,74 A3,3 0 0 1 156,68 Z" />
+        android:pathData="M142,56 L168,56 A3,3 0 0 1 168,62 L142,62 A3,3 0 0 1 142,56 Z" />
     <path
-        android:fillColor="@color/widget_preview_chip"
-        android:pathData="M186,68 L222,68 A2.5,2.5 0 0 1 224.5,70.5 L224.5,71.5 A2.5,2.5 0 0 1 222,74 L186,74 A2.5,2.5 0 0 1 183.5,71.5 L183.5,70.5 A2.5,2.5 0 0 1 186,68 Z" />
+        android:fillColor="@color/widget_preview_on_surface_variant"
+        android:pathData="M222,56 L268,56 A2.5,2.5 0 0 1 268,61 L222,61 A2.5,2.5 0 0 1 222,56 Z" />
 
     <path
         android:fillColor="@color/widget_preview_on_card"
-        android:pathData="M156,78 L246,78 A2.5,2.5 0 0 1 246,83 L156,83 A2.5,2.5 0 0 1 156,78 Z" />
+        android:pathData="M142,66 L252,66 A2.5,2.5 0 0 1 252,71 L142,71 A2.5,2.5 0 0 1 142,66 Z" />
     <path
         android:fillColor="@color/widget_preview_on_card"
-        android:pathData="M156,86 L216,86 A2.5,2.5 0 0 1 216,91 L156,91 A2.5,2.5 0 0 1 156,86 Z" />
+        android:pathData="M142,74 L214,74 A2.5,2.5 0 0 1 214,79 L142,79 A2.5,2.5 0 0 1 142,74 Z" />
+
+    <!-- Разделитель -->
+    <path
+        android:fillColor="@color/widget_preview_divider"
+        android:pathData="M142,86 L268,86 A0.5,0.5 0 0 1 268,87 L142,87 A0.5,0.5 0 0 1 142,86 Z" />
+
+    <!-- Третья следующая пара -->
+    <path
+        android:fillColor="@color/widget_preview_primary"
+        android:pathData="M142,94 L168,94 A3,3 0 0 1 168,100 L142,100 A3,3 0 0 1 142,94 Z" />
+    <path
+        android:fillColor="@color/widget_preview_on_surface_variant"
+        android:pathData="M222,94 L268,94 A2.5,2.5 0 0 1 268,99 L222,99 A2.5,2.5 0 0 1 222,94 Z" />
+
+    <path
+        android:fillColor="@color/widget_preview_on_card"
+        android:pathData="M142,104 L240,104 A2.5,2.5 0 0 1 240,109 L142,109 A2.5,2.5 0 0 1 142,104 Z" />
 </vector>

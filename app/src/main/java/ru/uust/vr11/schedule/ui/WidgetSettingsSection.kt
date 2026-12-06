@@ -130,8 +130,8 @@ private fun WidgetPreview(settings: WidgetSettings) {
                 )
                 .padding(12.dp),
         ) {
-            // Левая колонка ~55 % — как в виджете 4×2.
-            Column(modifier = Modifier.weight(0.55f).fillMaxHeight()) {
+            // Левая колонка ~46 % — как в виджете 4×2.
+            Column(modifier = Modifier.weight(0.46f).fillMaxHeight()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "СЛЕДУЮЩАЯ ПАРА · VR11",
@@ -205,10 +205,10 @@ private fun WidgetPreview(settings: WidgetSettings) {
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Правая колонка ~45 % — «ДАЛЬШЕ» с собственной обводкой.
+            // Правая карточка ~54 % — как в виджете, без заголовка «ДАЛЬШЕ».
             Column(
                 modifier = Modifier
-                    .weight(0.45f)
+                    .weight(0.54f)
                     .fillMaxHeight()
                     .background(
                         color = colors.outlineVariant.copy(alpha = 0.25f),
@@ -219,74 +219,47 @@ private fun WidgetPreview(settings: WidgetSettings) {
                         color = colors.surfaceVariant.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(cardRadius - 1.dp),
                     )
-                    .padding(10.dp),
+                    .padding(8.dp),
             ) {
-                Text(
-                    text = "ДАЛЬШЕ",
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
                 PREVIEW_NEXT.forEachIndexed { index, lesson ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = lesson.startLabel,
+                            modifier = Modifier.weight(1f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.primary,
                             maxLines = 1,
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        PreviewCabinetChip(text = lesson.cabinet, palette = colors)
+                        Text(
+                            text = lesson.cabinet,
+                            fontSize = 10.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     Text(
                         text = lesson.subject,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (index != PREVIEW_NEXT.lastIndex) {
-                        Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(1.dp)
                                 .background(colors.outlineVariant.copy(alpha = 0.18f)),
                         )
-                        Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             }
         }
-    }
-}
-
-/** Компактный бейдж кабинета в «ДАЛЬШЕ» — как в виджете. */
-@Composable
-private fun PreviewCabinetChip(text: String, palette: PreviewPalette) {
-    if (text.isBlank()) return
-
-    Box(
-        modifier = Modifier
-            .background(
-                color = palette.onSurfaceVariant.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(4.dp),
-            )
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-    ) {
-        Text(
-            text = text,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Medium,
-            color = palette.onSurfaceVariant,
-            maxLines = 1,
-        )
     }
 }
 

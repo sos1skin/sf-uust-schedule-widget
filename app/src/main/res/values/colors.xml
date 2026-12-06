@@ -11,6 +11,5 @@
     <color name="widget_preview_badge">#D7E4FF</color>
     <color name="widget_preview_on_badge">#001B3D</color>
     <color name="widget_preview_outline">#4074777F</color>
-    <color name="widget_preview_chip">#1F44474E</color>
     <color name="widget_preview_divider">#2E74777F</color>
 </resources>

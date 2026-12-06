@@ -15,6 +15,8 @@ import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.itemsIndexed
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -271,16 +273,17 @@ private fun WideLayout(
     radius: Dp,
     palette: WidgetPalette,
 ) {
-    // Низкая ячейка (4×2 на плотной сетке) — мельче шрифты и короче список справа.
+    // Низкая ячейка (4×2 на плотной сетке) — мельче шрифты левой колонки.
     val dense = height < 140.dp
     val gap = 8.dp
-    // Правая колонка ~45 %, левая забирает остаток (~55 %).
-    val rightWidth = (width * 0.45f).coerceIn(60.dp, 200.dp)
-    val maxNext = if (dense) 2 else 3
+    // Правая карточка получает 54 % ширины, левая — остаток (~46 %).
+    // В Glance нет weight(0.54f), поэтому ширины считаем явно.
+    val rightWidth = (width * 0.54f).coerceIn(70.dp, 260.dp)
+    val leftWidth = (width - rightWidth - gap).coerceAtLeast(48.dp)
 
     Row(modifier = GlanceModifier.fillMaxSize()) {
         /* ---------- Левая колонка: главная пара ---------- */
-        Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+        Column(modifier = GlanceModifier.width(leftWidth).fillMaxHeight()) {
             HeaderRow(
                 state = state,
                 refreshAction = refreshAction,
@@ -389,62 +392,35 @@ private fun WideLayout(
             radius = radius,
             fill = palette.surfaceVariant.copy(alpha = 0.6f),
             border = palette.outlineVariant.copy(alpha = BORDER_ALPHA),
-            innerPadding = if (dense) 8.dp else 10.dp,
+            innerPadding = 8.dp,
         ) {
-            Column(modifier = GlanceModifier.fillMaxSize()) {
+            val next = state.nextLessons
+
+            if (next.isEmpty()) {
+                // Заголовка «ДАЛЬШЕ» нет — при пустом списке нужна подсказка.
                 Text(
-                    text = "ДАЛЬШЕ",
+                    text = if (state.isToday) {
+                        "На сегодня больше пар нет 🎉"
+                    } else {
+                        "Больше пар нет"
+                    },
                     style = TextStyle(
                         ColorProvider(palette.onSurfaceVariant),
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = if (dense) 9.sp else 10.sp,
                     ),
-                    maxLines = 1,
+                    maxLines = 3,
                 )
-
-                Spacer(modifier = GlanceModifier.height(if (dense) 4.dp else 6.dp))
-
-                val next = state.nextLessons
-                val shown = next.take(maxNext)
-
-                if (shown.isEmpty()) {
-                    Text(
-                        text = if (state.isToday) {
-                            "На сегодня больше пар нет 🎉"
-                        } else {
-                            "Больше пар нет"
-                        },
-                        style = TextStyle(
-                            ColorProvider(palette.onSurfaceVariant),
-                            fontSize = if (dense) 9.sp else 10.sp,
-                        ),
-                        maxLines = 3,
-                    )
-                } else {
-                    shown.forEachIndexed { index, lesson ->
-                        NextLessonItem(
-                            lesson = lesson,
-                            palette = palette,
-                            dense = dense,
-                        )
-                        if (index != shown.lastIndex) {
-                            Spacer(modifier = GlanceModifier.height(if (dense) 4.dp else 5.dp))
+            } else {
+                // Список прокручивается: если пар больше, чем помещается,
+                // их можно пролистать прямо в виджете.
+                LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+                    itemsIndexed(next) { index, lesson ->
+                        NextLessonItem(lesson = lesson, palette = palette)
+                        if (index != next.lastIndex) {
+                            Spacer(modifier = GlanceModifier.height(6.dp))
                             ThinDivider(color = palette.outlineVariant.copy(alpha = 0.18f))
-                            Spacer(modifier = GlanceModifier.height(if (dense) 4.dp else 5.dp))
+                            Spacer(modifier = GlanceModifier.height(6.dp))
                         }
-                    }
-
-                    val rest = next.size - shown.size
-                    if (rest > 0) {
-                        Spacer(modifier = GlanceModifier.height(4.dp))
-                        Text(
-                            text = "+ ещё $rest",
-                            style = TextStyle(
-                                ColorProvider(palette.onSurfaceVariant),
-                                fontSize = 8.sp,
-                            ),
-                            maxLines = 1,
-                        )
                     }
                 }
             }
@@ -453,37 +429,45 @@ private fun WideLayout(
 }
 
 /**
- * Одна следующая пара в блоке «ДАЛЬШЕ»: время начала акцентом, компактный
- * бейдж кабинета и предмет в две строки — длинные названия не обрезаются.
+ * Одна следующая пара: время начала акцентом, кабинет справа и предмет
+ * в две строки — длинные названия не обрезаются.
  */
 @Composable
-private fun NextLessonItem(lesson: Lesson, palette: WidgetPalette, dense: Boolean) {
+private fun NextLessonItem(lesson: Lesson, palette: WidgetPalette) {
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = lesson.startLabel,
+            modifier = GlanceModifier.defaultWeight(),
             style = TextStyle(
                 ColorProvider(palette.primary),
-                fontSize = if (dense) 10.sp else 11.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
         )
         if (lesson.cabinet.isNotBlank()) {
-            Spacer(modifier = GlanceModifier.width(5.dp))
-            CabinetChip(text = lesson.cabinet, palette = palette)
+            Text(
+                text = lesson.cabinet,
+                style = TextStyle(
+                    ColorProvider(palette.onSurfaceVariant),
+                    fontSize = 10.sp,
+                ),
+                maxLines = 1,
+            )
         }
     }
 
-    Spacer(modifier = GlanceModifier.height(2.dp))
+    Spacer(modifier = GlanceModifier.height(1.dp))
 
+    // Длинные вузовские названия переносим, а не обрезаем.
     Text(
         text = lesson.subject,
         style = TextStyle(
             ColorProvider(palette.onSurface),
-            fontSize = if (dense) 11.sp else 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
         ),
         maxLines = 2,
@@ -791,30 +775,6 @@ private fun LessonBadge(
                 ColorProvider(content),
                 fontSize = fontSize.sp,
                 fontWeight = FontWeight.Bold,
-            ),
-            maxLines = 1,
-        )
-    }
-}
-
-/** Компактный бейдж кабинета в «ДАЛЬШЕ» — приглушённый, чтобы не спорить со временем. */
-@Composable
-private fun CabinetChip(text: String, palette: WidgetPalette) {
-    if (text.isBlank()) return
-
-    Box(
-        modifier = GlanceModifier
-            .background(palette.onSurfaceVariant.copy(alpha = 0.12f))
-            .cornerRadius(4.dp)
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = TextStyle(
-                ColorProvider(palette.onSurfaceVariant),
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Medium,
             ),
             maxLines = 1,
         )

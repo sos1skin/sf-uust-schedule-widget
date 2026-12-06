@@ -129,8 +129,9 @@ class WidgetRenderTest {
         onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
         onNode(hasTextEqualTo("Сегодня")).assertExists()
 
-        // Правая колонка: «ДАЛЬШЕ» и следующая пара — время, кабинет и предмет.
-        onNode(hasTextEqualTo("ДАЛЬШЕ")).assertExists()
+        // Правая колонка: следующая пара — время, кабинет и предмет.
+        // Заголовка «ДАЛЬШЕ» больше нет: строка высоты отдана списку.
+        onNode(hasTextEqualTo("ДАЛЬШЕ")).assertDoesNotExist()
         onNode(hasTextEqualTo("12:00")).assertExists()
         onNode(hasTextEqualTo("412-ФМИТ")).assertExists()
         onNode(hasTextEqualTo("Физика")).assertExists()
@@ -159,9 +160,10 @@ class WidgetRenderTest {
         }
 
     @Test
-    fun `wide widget shows up to three next lessons and a remainder hint`() =
+    fun `wide widget lists every remaining lesson without truncation`() =
         runGlanceAppWidgetUnitTest {
-            // Высокая ячейка 4×3: не dense, поэтому справа помещаются 3 пары.
+            // Пять пар в дне: в правой колонке должны быть все четыре оставшиеся,
+            // подписи «+ ещё N» больше нет — список прокручивается.
             setAppWidgetSize(DpSize(300.dp, 220.dp))
             provideComposable {
                 ScheduleWidgetContent(
@@ -183,8 +185,8 @@ class WidgetRenderTest {
             onNode(hasTextEqualTo("12:00")).assertExists()
             onNode(hasTextEqualTo("13:50")).assertExists()
             onNode(hasTextEqualTo("15:30")).assertExists()
-            // Пятая пара не помещается — вместо неё счётчик.
-            onNode(hasTextEqualTo("+ ещё 1")).assertExists()
+            onNode(hasTextEqualTo("17:10")).assertExists()
+            onNode(hasTextEqualTo("+ ещё 1")).assertDoesNotExist()
         }
 
     @Test
