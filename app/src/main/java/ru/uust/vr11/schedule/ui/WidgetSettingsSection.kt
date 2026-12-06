@@ -210,6 +210,7 @@ private fun WidgetPreview(settings: WidgetSettings) {
                 modifier = Modifier
                     .weight(0.54f)
                     .fillMaxHeight()
+                    .fillMaxWidth()
                     .background(
                         color = colors.outlineVariant.copy(alpha = 0.25f),
                         shape = RoundedCornerShape(cardRadius),
@@ -221,41 +222,36 @@ private fun WidgetPreview(settings: WidgetSettings) {
                     )
                     .padding(8.dp),
             ) {
-                PREVIEW_NEXT.forEachIndexed { index, lesson ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                PREVIEW_NEXT.forEach { lesson ->
+                    // Один элемент списка — один Column с отступами по вертикали,
+                    // как NextLessonItem в виджете (разделителей нет).
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = lesson.startLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary,
+                                maxLines = 1,
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = lesson.cabinet,
+                                fontSize = 10.sp,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = lesson.startLabel,
-                            modifier = Modifier.weight(1f),
+                            text = lesson.subject,
+                            modifier = Modifier.fillMaxWidth(),
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary,
-                            maxLines = 1,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = lesson.cabinet,
-                            fontSize = 10.sp,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(1.dp))
-                    Text(
-                        text = lesson.subject,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (index != PREVIEW_NEXT.lastIndex) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(colors.outlineVariant.copy(alpha = 0.18f)),
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             }

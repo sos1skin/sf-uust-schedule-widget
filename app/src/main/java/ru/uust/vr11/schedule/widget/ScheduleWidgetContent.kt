@@ -276,10 +276,10 @@ private fun WideLayout(
     // Низкая ячейка (4×2 на плотной сетке) — мельче шрифты левой колонки.
     val dense = height < 140.dp
     val gap = 8.dp
-    // Правая карточка получает 54 % ширины, левая — остаток (~46 %).
-    // В Glance нет weight(0.54f), поэтому ширины считаем явно.
-    val rightWidth = (width * 0.54f).coerceIn(70.dp, 260.dp)
-    val leftWidth = (width - rightWidth - gap).coerceAtLeast(48.dp)
+    // Левая колонка ~46 %, правая карточка забирает всё оставшееся место (~54 %).
+    // В Glance нет weight(0.54f), поэтому слева ширина фиксированная, а справа
+    // defaultWeight() — так карточка гарантированно доходит до правого края.
+    val leftWidth = (width * 0.46f).coerceIn(48.dp, 220.dp)
 
     Row(modifier = GlanceModifier.fillMaxSize()) {
         /* ---------- Левая колонка: главная пара ---------- */
@@ -388,7 +388,9 @@ private fun WideLayout(
 
         /* ---------- Правая колонка: что дальше ---------- */
         BorderedCard(
-            modifier = GlanceModifier.width(rightWidth).fillMaxHeight(),
+            // defaultWeight() в Row забирает всю оставшуюся ширину: пустого
+            // отступа справа не остаётся, высота — до низа виджета.
+            modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
             radius = radius,
             fill = palette.surfaceVariant.copy(alpha = 0.6f),
             border = palette.outlineVariant.copy(alpha = BORDER_ALPHA),
@@ -411,16 +413,13 @@ private fun WideLayout(
                     maxLines = 3,
                 )
             } else {
-                // Список прокручивается: если пар больше, чем помещается,
-                // их можно пролистать прямо в виджете.
+                // Список прокручивается: все оставшиеся пары дня доступны
+                // свайпом, без обрезки и без подписи «+ ещё N».
                 LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                    itemsIndexed(next) { index, lesson ->
+                    itemsIndexed(next) { _, lesson ->
+                        // Один item — ровно один корневой Column: несколько
+                        // соседних узлов в item ломают расчёт высоты в Glance.
                         NextLessonItem(lesson = lesson, palette = palette)
-                        if (index != next.lastIndex) {
-                            Spacer(modifier = GlanceModifier.height(6.dp))
-                            ThinDivider(color = palette.outlineVariant.copy(alpha = 0.18f))
-                            Spacer(modifier = GlanceModifier.height(6.dp))
-                        }
                     }
                 }
             }
@@ -431,47 +430,56 @@ private fun WideLayout(
 /**
  * Одна следующая пара: время начала акцентом, кабинет справа и предмет
  * в две строки — длинные названия не обрезаются.
+ *
+ * Корневой узел — ровно один [Column]: в `LazyColumn` элемент должен быть
+ * единственным ребёнком, иначе Glance неверно считает высоту и текст наезжает
+ * на строку со временем.
  */
 @Composable
 private fun NextLessonItem(lesson: Lesson, palette: WidgetPalette) {
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            // 4 dp сверху и снизу — между парами получается 8 dp без линии.
+            .padding(vertical = 4.dp),
     ) {
-        Text(
-            text = lesson.startLabel,
-            modifier = GlanceModifier.defaultWeight(),
-            style = TextStyle(
-                ColorProvider(palette.primary),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            maxLines = 1,
-        )
-        if (lesson.cabinet.isNotBlank()) {
+        Row(modifier = GlanceModifier.fillMaxWidth()) {
             Text(
-                text = lesson.cabinet,
+                text = lesson.startLabel,
                 style = TextStyle(
-                    ColorProvider(palette.onSurfaceVariant),
-                    fontSize = 10.sp,
+                    ColorProvider(palette.primary),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 1,
             )
+            Spacer(modifier = GlanceModifier.defaultWeight())
+            if (lesson.cabinet.isNotBlank()) {
+                Text(
+                    text = lesson.cabinet,
+                    style = TextStyle(
+                        ColorProvider(palette.onSurfaceVariant),
+                        fontSize = 10.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
+
+        Spacer(modifier = GlanceModifier.height(2.dp))
+
+        // Длинные вузовские названия переносим, а не обрезаем.
+        Text(
+            text = lesson.subject,
+            modifier = GlanceModifier.fillMaxWidth(),
+            style = TextStyle(
+                ColorProvider(palette.onSurface),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 2,
+        )
     }
-
-    Spacer(modifier = GlanceModifier.height(1.dp))
-
-    // Длинные вузовские названия переносим, а не обрезаем.
-    Text(
-        text = lesson.subject,
-        style = TextStyle(
-            ColorProvider(palette.onSurface),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-        ),
-        maxLines = 2,
-    )
 }
 
 /* ------------------------------------------------------------------ */
@@ -779,17 +787,6 @@ private fun LessonBadge(
             maxLines = 1,
         )
     }
-}
-
-/** Тонкая линия-разделитель между парами в «ДАЛЬШЕ». */
-@Composable
-private fun ThinDivider(color: Color) {
-    Spacer(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(color),
-    )
 }
 
 /** Точки-индикаторы пар: прошедшие и текущая яркие, будущие полупрозрачные. */
