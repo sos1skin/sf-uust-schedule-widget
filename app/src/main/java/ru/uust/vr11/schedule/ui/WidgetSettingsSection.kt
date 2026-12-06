@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -100,156 +102,193 @@ fun WidgetSettingsSection(
 @Composable
 private fun WidgetPreview(settings: WidgetSettings) {
     // Цвета превью повторяют палитру виджета.
-    val previewColors = previewPalette(settings)
+    val colors = previewPalette(settings)
     val outerRadius = settings.cornerRadius.dp
     val cardRadius = settings.cardCornerRadius.dp
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(150.dp)
+            .height(196.dp)
             // Имитация обоев, чтобы была видна прозрачность фона.
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(outerRadius)),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
                 .background(
-                    color = previewColors.background.copy(alpha = settings.opacityFactor),
+                    color = colors.background.copy(alpha = settings.opacityFactor),
                     shape = RoundedCornerShape(outerRadius),
                 )
-                .padding(10.dp),
+                .padding(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "VR11",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = previewColors.primary,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Пн, 30 ноя",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = previewColors.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("↻", style = MaterialTheme.typography.labelMedium, color = previewColors.primary)
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            PreviewCard(
-                settings = settings,
-                cardRadius = cardRadius,
-                highlighted = true,
-                lesson = PREVIEW_LESSONS[0],
-                palette = previewColors,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            PreviewCard(
-                settings = settings,
-                cardRadius = cardRadius,
-                highlighted = false,
-                lesson = PREVIEW_LESSONS[1],
-                palette = previewColors,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PreviewCard(
-    settings: WidgetSettings,
-    cardRadius: androidx.compose.ui.unit.Dp,
-    highlighted: Boolean,
-    lesson: Lesson,
-    palette: PreviewPalette,
-) {
-    val container = if (highlighted) palette.primaryContainer else palette.surfaceVariant
-    val primaryText = if (highlighted) palette.onPrimaryContainer else palette.onSurface
-    val secondaryText = if (highlighted) palette.onPrimaryContainer else palette.onSurfaceVariant
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(container, RoundedCornerShape(cardRadius))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.width(40.dp)) {
-            Text(
-                text = lesson.startLabel,
-                style = TextStyleSmall,
-                fontWeight = FontWeight.Bold,
-                color = primaryText,
-                maxLines = 1,
-            )
-            Text(
-                text = lesson.endLabel,
-                fontSize = 8.sp,
-                color = secondaryText,
-                maxLines = 1,
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            val prefix = if (settings.showLessonNumbers) "${lesson.number}. " else ""
-            Text(
-                text = prefix + lesson.subject,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = primaryText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (settings.showTeacher && lesson.teacher.isNotBlank()) {
-                Text(
-                    text = lesson.teacher,
-                    fontSize = 8.sp,
-                    color = secondaryText,
-                    maxLines = 1,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(6.dp))
-
-        Column(horizontalAlignment = Alignment.End) {
-            if (lesson.type.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = if (highlighted) palette.primary else palette.secondaryContainer,
-                            shape = RoundedCornerShape(4.dp),
-                        )
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                ) {
+            // Левая колонка ~55 % — как в виджете 4×2.
+            Column(modifier = Modifier.weight(0.55f).fillMaxHeight()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = lesson.type,
-                        fontSize = 8.sp,
+                        text = "СЛЕДУЮЩАЯ ПАРА · VR11",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (highlighted) palette.onPrimary else palette.onSecondaryContainer,
+                        color = colors.primary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "↻",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
                     )
                 }
-            }
-            if (lesson.cabinet.isNotBlank()) {
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 Text(
-                    text = lesson.cabinet,
-                    fontSize = 8.sp,
-                    color = secondaryText,
+                    text = PREVIEW_LESSONS[0].subject,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                PreviewBadge(
+                    text = "Пр • 305-ФМИТ",
+                    palette = colors,
+                    cardRadius = cardRadius,
+                )
+
+                if (settings.showTeacher) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = PREVIEW_LESSONS[0].teacher,
+                        fontSize = 9.sp,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Text(
+                    text = previewTime(settings, PREVIEW_LESSONS[0]),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
                     maxLines = 1,
                 )
+                Text(
+                    text = "Сегодня",
+                    fontSize = 9.sp,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                PreviewDots(count = 4, bright = 2, palette = colors)
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Правая колонка ~45 % — «ДАЛЬШЕ».
+            Column(
+                modifier = Modifier
+                    .weight(0.45f)
+                    .fillMaxHeight()
+                    .background(
+                        color = colors.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(cardRadius),
+                    )
+                    .padding(10.dp),
+            ) {
+                Text(
+                    text = "ДАЛЬШЕ",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                PREVIEW_NEXT.forEachIndexed { index, lesson ->
+                    Text(
+                        text = "${lesson.startLabel} • ${lesson.cabinet}",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = lesson.subject,
+                        fontSize = 10.sp,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (index != PREVIEW_NEXT.lastIndex) {
+                        Spacer(modifier = Modifier.height(5.dp))
+                    }
+                }
             }
         }
     }
 }
 
-private val TextStyleSmall = androidx.compose.ui.text.TextStyle(fontSize = 10.sp)
+/** «Пр • 305-ФМИТ» — та же плашка, что и в виджете. */
+@Composable
+private fun PreviewBadge(
+    text: String,
+    palette: PreviewPalette,
+    cardRadius: androidx.compose.ui.unit.Dp,
+) {
+    Box(
+        modifier = Modifier
+            .background(
+                color = palette.primary,
+                shape = RoundedCornerShape(if (cardRadius > 6.dp) 6.dp else cardRadius),
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Точки-индикаторы пар — как в виджете. */
+@Composable
+private fun PreviewDots(count: Int, bright: Int, palette: PreviewPalette) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        repeat(count) { index ->
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(
+                        color = if (index < bright) palette.primary
+                        else palette.primary.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(50),
+                    ),
+            )
+            if (index != count - 1) {
+                Spacer(modifier = Modifier.width(3.dp))
+            }
+        }
+    }
+}
+
+/** Время с номером пары, если включён показ номеров. */
+private fun previewTime(settings: WidgetSettings, lesson: Lesson): String {
+    val range = "${lesson.startLabel} – ${lesson.endLabel}"
+    return if (settings.showLessonNumbers) "${lesson.number}. $range" else range
+}
 
 private val PREVIEW_LESSONS = listOf(
     Lesson(
@@ -271,6 +310,21 @@ private val PREVIEW_LESSONS = listOf(
         teacher = "Петров П. П.",
         start = LocalTime.of(12, 0),
         end = LocalTime.of(13, 30),
+    ),
+)
+
+/** Пары для правой колонки «ДАЛЬШЕ» в превью. */
+private val PREVIEW_NEXT = listOf(
+    PREVIEW_LESSONS[1],
+    Lesson(
+        number = "4",
+        type = "Лек",
+        cabinet = "201-ФМИТ",
+        time = "14:10 - 15:40",
+        subject = "Алгоритмы и структуры данных",
+        teacher = "Сидоров С. С.",
+        start = LocalTime.of(14, 10),
+        end = LocalTime.of(15, 40),
     ),
 )
 

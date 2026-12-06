@@ -115,4 +115,32 @@ class ScheduleLogicTest {
         assertEquals("Пн, 30 ноя", ScheduleLogic.formatDayLabel(monday))
         assertEquals("Сб, 5 дек", ScheduleLogic.formatDayLabel(LocalDate.of(2026, 12, 5)))
     }
+
+    @Test
+    fun `formats relative day for widget footer`() {
+        assertEquals("Сегодня", ScheduleLogic.formatRelativeDay(monday, monday))
+        assertEquals("Завтра", ScheduleLogic.formatRelativeDay(tuesday, monday))
+        assertEquals("Вчера", ScheduleLogic.formatRelativeDay(monday.minusDays(1), monday))
+        // В понедельник следующей недели — полная подпись с предлогом.
+        assertEquals("В понедельник", ScheduleLogic.formatRelativeDay(nextMonday, monday))
+        assertEquals("В среду", ScheduleLogic.formatRelativeDay(monday.plusDays(2), monday))
+    }
+
+    @Test
+    fun `detects ongoing lesson for header`() {
+        // lesson(10, 11, 40) — это пара 10:40–11:40, lesson(12, 13, 20) — 12:20–13:20.
+        val lessons = listOf(lesson(10, 11, 40), lesson(12, 13, 20))
+
+        assertTrue(
+            ScheduleLogic.isOngoing(lessons, LocalDateTime.of(monday, LocalTime.of(11, 0)), true),
+        )
+        // Между парами идёт перемена — идущей пары нет.
+        assertFalse(
+            ScheduleLogic.isOngoing(lessons, LocalDateTime.of(monday, LocalTime.of(11, 50)), true),
+        )
+        // Для будущего дня заголовок «СЕЙЧАС ИДЁТ» не показывается.
+        assertFalse(
+            ScheduleLogic.isOngoing(lessons, LocalDateTime.of(monday, LocalTime.of(11, 0)), false),
+        )
+    }
 }

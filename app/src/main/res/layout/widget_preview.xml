@@ -3,72 +3,42 @@
     Превью виджета для системного окна «Добавить на главный экран»
     (android:previewLayout, Android 12+).
 
-    Разметка намеренно сделана на простых TextView/LinearLayout без
-    ConstraintLayout: она рисуется лаунчером в реальном времени, поэтому
-    должна быть максимально дешёвой и не зависеть от темы приложения.
+    Повторяет широкий режим 4×2: слева главная пара с крупным временем,
+    справа полупрозрачная карточка «ДАЛЬШЕ». Разметка намеренно собрана на
+    простых TextView/LinearLayout без ConstraintLayout: лаунчер рисует её
+    в реальном времени, поэтому она должна быть максимально дешёвой.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_preview_background"
-    android:orientation="vertical"
-    android:padding="10dp">
+    android:baselineAligned="false"
+    android:orientation="horizontal"
+    android:padding="10dp"
+    tools:ignore="NestedWeights,SmallSp">
 
-    <!-- Шапка: «VR11 • Пн» и иконка обновления -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:drawableEnd="@drawable/ic_refresh"
-        android:drawablePadding="4dp"
-        android:drawableTint="@color/widget_preview_primary"
-        android:ellipsize="end"
-        android:gravity="center_vertical"
-        android:maxLines="1"
-        android:text="@string/widget_preview_title"
-        android:textColor="@color/widget_preview_primary"
-        android:textSize="12sp"
-        android:textStyle="bold" />
-
-    <!-- Карточка ближайшей пары -->
+    <!-- Левая колонка ~55 %: главная пара -->
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_preview_card"
-        android:orientation="vertical"
-        android:padding="8dp">
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="55"
+        android:orientation="vertical">
 
-        <LinearLayout
+        <!-- Капс-заголовок и иконка обновления -->
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:drawableEnd="@drawable/ic_refresh"
+            android:drawablePadding="4dp"
+            android:drawableTint="@color/widget_preview_primary"
+            android:ellipsize="end"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/widget_preview_time"
-                android:textColor="@color/widget_preview_on_card"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/widget_preview_badge"
-                android:paddingStart="5dp"
-                android:paddingTop="1dp"
-                android:paddingEnd="5dp"
-                android:paddingBottom="1dp"
-                android:text="@string/widget_preview_cabinet"
-                android:textColor="@color/widget_preview_on_badge"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+            android:maxLines="1"
+            android:text="@string/widget_preview_title"
+            android:textColor="@color/widget_preview_primary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
@@ -80,5 +50,101 @@
             android:textColor="@color/widget_preview_on_card"
             android:textSize="12sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/widget_preview_badge"
+            android:paddingStart="5dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="5dp"
+            android:paddingBottom="1dp"
+            android:text="@string/widget_preview_cabinet"
+            android:textColor="@color/widget_preview_on_badge"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+
+        <!-- Время прижимается к низу колонки -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_preview_time"
+            android:textColor="@color/widget_preview_on_card"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_preview_day"
+            android:textColor="@color/widget_preview_on_surface_variant"
+            android:textSize="9sp" />
+    </LinearLayout>
+
+    <!-- Правая колонка ~45 %: «ДАЛЬШЕ» -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="8dp"
+        android:layout_weight="45"
+        android:background="@drawable/widget_preview_card"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_preview_next"
+            android:textColor="@color/widget_preview_on_surface_variant"
+            android:textSize="8sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_preview_next_time"
+            android:textColor="@color/widget_preview_on_surface_variant"
+            android:textSize="8sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_preview_next_subject"
+            android:textColor="@color/widget_preview_on_card"
+            android:textSize="10sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_preview_next_time_2"
+            android:textColor="@color/widget_preview_on_surface_variant"
+            android:textSize="8sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_preview_next_subject_2"
+            android:textColor="@color/widget_preview_on_card"
+            android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>

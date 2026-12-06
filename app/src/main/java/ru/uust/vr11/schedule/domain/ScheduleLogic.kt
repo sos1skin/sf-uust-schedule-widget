@@ -8,6 +8,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /** День, выбранный для показа в виджете. */
 data class SelectedDay(
@@ -21,6 +22,11 @@ object ScheduleLogic {
     private val MONTHS = listOf(
         "янв", "фев", "мар", "апр", "мая", "июн",
         "июл", "авг", "сен", "окт", "ноя", "дек",
+    )
+
+    /** Дни недели в винительном падеже — для подписи «В понедельник». */
+    private val WEEKDAYS_ACCUSATIVE = listOf(
+        "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "воскресенье",
     )
 
     /** Годится ли сегодняшний день для показа: не воскресенье, пары есть и ещё не кончились. */
@@ -78,12 +84,30 @@ object ScheduleLogic {
     fun isPast(lesson: Lesson, now: LocalDateTime, isToday: Boolean): Boolean =
         isToday && now.toLocalTime().isAfter(lesson.end)
 
+    /** Идёт ли прямо сейчас какая-нибудь пара (для заголовка «СЕЙЧАС ИДЁТ»). */
+    fun isOngoing(lessons: List<Lesson>, now: LocalDateTime, isToday: Boolean): Boolean {
+        if (!isToday) return false
+        val time = now.toLocalTime()
+        return lessons.any { !time.isBefore(it.start) && !time.isAfter(it.end) }
+    }
+
     /** 30.11.2026 → "Пн, 30 ноя". */
     fun formatDayLabel(date: LocalDate): String =
         "${WEEKDAYS[date.dayOfWeek.value - 1]}, ${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
 
     /** 30.11.2026 → "Пн" — для компактной шапки виджета 2×2. */
     fun formatShortWeekday(date: LocalDate): String = WEEKDAYS[date.dayOfWeek.value - 1]
+
+    /** «Сегодня» / «Завтра» / «В понедельник» — подпись дня под временем пары. */
+    fun formatRelativeDay(date: LocalDate, today: LocalDate): String {
+        val days = ChronoUnit.DAYS.between(today, date)
+        return when (days) {
+            0L -> "Сегодня"
+            1L -> "Завтра"
+            -1L -> "Вчера"
+            else -> "В ${WEEKDAYS_ACCUSATIVE[date.dayOfWeek.value - 1]}"
+        }
+    }
 
     /** Время последнего обновления кэша в формате ЧЧ:мм. */
     fun formatUpdatedAt(updatedAt: Long): String {

@@ -15,6 +15,7 @@ import ru.uust.vr11.schedule.MainActivity
 import ru.uust.vr11.schedule.data.ScheduleRepository
 import ru.uust.vr11.schedule.data.SettingsStore
 import ru.uust.vr11.schedule.domain.ScheduleLogic
+import ru.uust.vr11.schedule.domain.SelectedDay
 import ru.uust.vr11.schedule.model.ScheduleData
 import ru.uust.vr11.schedule.model.WidgetSettings
 import java.time.LocalDateTime
@@ -31,12 +32,16 @@ class ScheduleWidget : GlanceAppWidget() {
             // поэтому 2 столбца там могут дать всего 110–120 dp по ширине.
             DpSize(56.dp, 56.dp),
             DpSize(80.dp, 80.dp),
-            // 2×2 — компактный режим
+            // 2×2 — одна колонка
             DpSize(90.dp, 90.dp),
             DpSize(110.dp, 110.dp),
             DpSize(140.dp, 140.dp),
             DpSize(180.dp, 110.dp),
-            // 4×2 и 4×3 — расширенный режим
+            // Широкий формат: с этих размеров включается двухколоночная вёрстка
+            DpSize(220.dp, 90.dp),
+            DpSize(260.dp, 110.dp),
+            DpSize(300.dp, 140.dp),
+            // 4×3 и крупнее
             DpSize(250.dp, 180.dp),
             DpSize(250.dp, 260.dp),
         ),
@@ -93,6 +98,9 @@ class ScheduleWidget : GlanceAppWidget() {
             .filter { ScheduleLogic.isPast(selected.day.lessons[it], now, selected.isToday) }
             .toSet()
 
+        // Пара идёт прямо сейчас — заголовок «СЕЙЧАС ИДЁТ».
+        val ongoing = ScheduleLogic.isOngoing(selected.day.lessons, now, selected.isToday)
+
         val updatedLabel = ScheduleLogic.formatUpdatedAt(data.updatedAt)
         val statusLabel = buildString {
             append(if (selected.isToday) "Сегодня" else "Далее")
@@ -109,6 +117,12 @@ class ScheduleWidget : GlanceAppWidget() {
             pastIndexes = past,
             hasData = true,
             settings = settings,
+            isToday = selected.isToday,
+            ongoing = ongoing,
+            relativeDayLabel = ScheduleLogic.formatRelativeDay(
+                selected.day.date,
+                now.toLocalDate(),
+            ),
         )
     }
 }

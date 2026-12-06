@@ -22,8 +22,8 @@ import ru.uust.vr11.schedule.widget.WidgetUiState
 import java.time.LocalTime
 
 /**
- * Проверка вёрстки виджета без устройства: Glance-узлы собираются в тесте
- * и проверяется наличие нужных текстов и кнопок в обоих режимах.
+ * Проверка вёрстки виджета без устройства: Glance-узлы собираются в тесте,
+ * после чего проверяется наличие нужных текстов и кнопок в каждом режиме.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -57,6 +57,9 @@ class WidgetRenderTest {
         lessons: List<Lesson> = listOf(lesson, secondLesson),
         highlightIndex: Int? = 0,
         settings: WidgetSettings = WidgetSettings(),
+        isToday: Boolean = true,
+        ongoing: Boolean = false,
+        relativeDayLabel: String = "Сегодня",
     ) = WidgetUiState(
         groupName = "VR11",
         shortDayLabel = "Пн",
@@ -67,11 +70,14 @@ class WidgetRenderTest {
         pastIndexes = emptySet(),
         hasData = true,
         settings = settings,
+        isToday = isToday,
+        ongoing = ongoing,
+        relativeDayLabel = relativeDayLabel,
     )
 
     @Test
-    fun `wide widget renders header, all lessons and refresh button`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(250.dp, 260.dp))
+    fun `wide 4x2 widget splits into two columns`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(300.dp, 140.dp))
         provideComposable {
             ScheduleWidgetContent(
                 state = state(),
@@ -81,22 +87,79 @@ class WidgetRenderTest {
             )
         }
 
+        // Левая колонка: капс-заголовок, группа, предмет, бейдж и крупное время.
+        onNode(hasTextEqualTo(WidgetUiState.HEADER_NEXT)).assertExists()
         onNode(hasTextEqualTo("VR11")).assertExists()
-        onNode(hasTextEqualTo("Пн, 30 ноя")).assertExists()
-        onNode(hasTextEqualTo("10:10")).assertExists()
-        onNode(hasTextEqualTo("11:40")).assertExists()
         onNode(hasTextEqualTo("Математика для разработчиков игр")).assertExists()
-        onNode(hasTextEqualTo("Иванов И. И.")).assertExists()
-        onNode(hasTextEqualTo("Пр")).assertExists()
-        onNode(hasTextEqualTo("305-ФМИТ")).assertExists()
-        // В расширенном режиме видна и вторая пара.
+        onNode(hasTextEqualTo("Пр • 305-ФМИТ")).assertExists()
+        onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
+        onNode(hasTextEqualTo("Сегодня")).assertExists()
+
+        // Правая колонка: «ДАЛЬШЕ» и следующая пара этого дня.
+        onNode(hasTextEqualTo("ДАЛЬШЕ")).assertExists()
+        onNode(hasTextEqualTo("12:00 • 412-ФМИТ")).assertExists()
         onNode(hasTextEqualTo("Физика")).assertExists()
+
         onNode(hasContentDescriptionEqualTo("Обновить расписание")).assertExists()
     }
 
     @Test
-    fun `compact 2x2 widget shows single nearest lesson`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(110.dp, 110.dp))
+    fun `wide widget shows current lesson header when lesson is ongoing`() =
+        runGlanceAppWidgetUnitTest {
+            setAppWidgetSize(DpSize(300.dp, 140.dp))
+            provideComposable {
+                ScheduleWidgetContent(
+                    state = state(ongoing = true),
+                    refreshAction = actionRunCallback<RefreshAction>(),
+                    chooseGroupAction = actionStartActivity<MainActivity>(),
+                    context = context,
+                )
+            }
+
+            onNode(hasTextEqualTo(WidgetUiState.HEADER_NOW)).assertExists()
+            onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
+        }
+
+    @Test
+    fun `wide widget says there are no more lessons after the last one`() =
+        runGlanceAppWidgetUnitTest {
+            setAppWidgetSize(DpSize(300.dp, 140.dp))
+            provideComposable {
+                ScheduleWidgetContent(
+                    state = state(lessons = listOf(lesson), highlightIndex = 0),
+                    refreshAction = actionRunCallback<RefreshAction>(),
+                    chooseGroupAction = actionStartActivity<MainActivity>(),
+                    context = context,
+                )
+            }
+
+            onNode(hasTextEqualTo("На сегодня больше пар нет 🎉")).assertExists()
+        }
+
+    @Test
+    fun `wide widget labels tomorrow instead of today`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(300.dp, 140.dp))
+        provideComposable {
+            ScheduleWidgetContent(
+                state = state(
+                    highlightIndex = null,
+                    isToday = false,
+                    relativeDayLabel = "Завтра",
+                ),
+                refreshAction = actionRunCallback<RefreshAction>(),
+                chooseGroupAction = actionStartActivity<MainActivity>(),
+                context = context,
+            )
+        }
+
+        onNode(hasTextEqualTo("Завтра")).assertExists()
+        // Для будущего дня главная пара — первая в списке.
+        onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
+    }
+
+    @Test
+    fun `square 2x2 widget shows caps header, subject and time`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(150.dp, 150.dp))
         provideComposable {
             ScheduleWidgetContent(
                 state = state(),
@@ -106,15 +169,31 @@ class WidgetRenderTest {
             )
         }
 
-        // Шапка: группа и короткий день в одной строке.
-        onNode(hasTextEqualTo("VR11 • Пн")).assertExists()
-        onNode(hasTextEqualTo("10:10–11:40")).assertExists()
-        onNode(hasTextEqualTo("305-ФМИТ")).assertExists()
+        onNode(hasTextEqualTo(WidgetUiState.HEADER_NEXT)).assertExists()
         onNode(hasTextEqualTo("Математика для разработчиков игр")).assertExists()
+        onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
+        onNode(hasTextEqualTo("Пр • 305-ФМИТ")).assertExists()
+        onNode(hasTextEqualTo("VR11")).assertExists()
         onNode(hasContentDescriptionEqualTo("Обновить расписание")).assertExists()
 
-        // Компактно: вторая пара не показана.
+        // Вторая пара в квадратный режим не попадает.
         onNode(hasTextEqualTo("Физика")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `narrow 2x2 widget hides group name to save space`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(120.dp, 120.dp))
+        provideComposable {
+            ScheduleWidgetContent(
+                state = state(),
+                refreshAction = actionRunCallback<RefreshAction>(),
+                chooseGroupAction = actionStartActivity<MainActivity>(),
+                context = context,
+            )
+        }
+
+        onNode(hasTextEqualTo("VR11")).assertDoesNotExist()
+        onNode(hasTextEqualTo("10:10 – 11:40")).assertExists()
     }
 
     @Test
@@ -129,12 +208,11 @@ class WidgetRenderTest {
             )
         }
 
-        // Самое необходимое: время начала и предмет.
         onNode(hasTextEqualTo("10:10")).assertExists()
         onNode(hasTextEqualTo("Математика для разработчиков игр")).assertExists()
-        // Декоративные элементы на такой ячейке не помещаются.
-        onNode(hasTextEqualTo("VR11 • Пн")).assertDoesNotExist()
-        onNode(hasTextEqualTo("305-ФМИТ")).assertDoesNotExist()
+        // Декор на такой ячейке не помещается.
+        onNode(hasTextEqualTo(WidgetUiState.HEADER_NEXT)).assertDoesNotExist()
+        onNode(hasTextEqualTo("Пр • 305-ФМИТ")).assertDoesNotExist()
     }
 
     @Test
@@ -150,12 +228,12 @@ class WidgetRenderTest {
         }
 
         onNode(hasTextEqualTo("10:10")).assertExists()
-        onNode(hasTextEqualTo("VR11 • Пн")).assertDoesNotExist()
+        onNode(hasTextEqualTo(WidgetUiState.HEADER_NEXT)).assertDoesNotExist()
     }
 
     @Test
-    fun `compact widget without teacher setting hides teacher`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(140.dp, 140.dp))
+    fun `teacher setting hides teacher when disabled`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(300.dp, 140.dp))
         provideComposable {
             ScheduleWidgetContent(
                 state = state(settings = WidgetSettings(showTeacher = false)),
@@ -169,8 +247,8 @@ class WidgetRenderTest {
     }
 
     @Test
-    fun `compact widget with teacher setting shows teacher`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(140.dp, 140.dp))
+    fun `teacher setting shows teacher when enabled`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(300.dp, 140.dp))
         provideComposable {
             ScheduleWidgetContent(
                 state = state(settings = WidgetSettings(showTeacher = true)),
@@ -185,7 +263,7 @@ class WidgetRenderTest {
 
     @Test
     fun `lesson numbers setting adds number prefix`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(110.dp, 110.dp))
+        setAppWidgetSize(DpSize(150.dp, 150.dp))
         provideComposable {
             ScheduleWidgetContent(
                 state = state(settings = WidgetSettings(showLessonNumbers = true)),
@@ -195,34 +273,35 @@ class WidgetRenderTest {
             )
         }
 
-        onNode(hasTextEqualTo("2. 10:10–11:40")).assertExists()
+        onNode(hasTextEqualTo("2. 10:10 – 11:40")).assertExists()
     }
 
     @Test
-    fun `custom theme and transparency render without system colors`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(250.dp, 260.dp))
-        provideComposable {
-            ScheduleWidgetContent(
-                state = state(
-                    settings = WidgetSettings(
-                        theme = WidgetTheme.DARK,
-                        backgroundOpacity = 60,
-                        cornerRadius = 28,
+    fun `custom theme and transparency render without system colors`() =
+        runGlanceAppWidgetUnitTest {
+            setAppWidgetSize(DpSize(300.dp, 140.dp))
+            provideComposable {
+                ScheduleWidgetContent(
+                    state = state(
+                        settings = WidgetSettings(
+                            theme = WidgetTheme.DARK,
+                            backgroundOpacity = 60,
+                            cornerRadius = 28,
+                        ),
                     ),
-                ),
-                refreshAction = actionRunCallback<RefreshAction>(),
-                chooseGroupAction = actionStartActivity<MainActivity>(),
-                context = context,
-            )
+                    refreshAction = actionRunCallback<RefreshAction>(),
+                    chooseGroupAction = actionStartActivity<MainActivity>(),
+                    context = context,
+                )
+            }
+
+            onNode(hasTextEqualTo("VR11")).assertExists()
+            onNode(hasTextEqualTo("Математика для разработчиков игр")).assertExists()
         }
 
-        onNode(hasTextEqualTo("VR11")).assertExists()
-        onNode(hasTextEqualTo("Математика для разработчиков игр")).assertExists()
-    }
-
     @Test
-    fun `compact widget picks highlighted lesson over first one`() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(180.dp, 110.dp))
+    fun `square widget picks highlighted lesson over first one`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(180.dp, 180.dp))
         provideComposable {
             ScheduleWidgetContent(
                 state = state(highlightIndex = 1),
@@ -232,9 +311,25 @@ class WidgetRenderTest {
             )
         }
 
-        onNode(hasTextEqualTo("12:00–13:30")).assertExists()
+        onNode(hasTextEqualTo("12:00 – 13:30")).assertExists()
         onNode(hasTextEqualTo("Физика")).assertExists()
-        onNode(hasTextEqualTo("10:10–11:40")).assertDoesNotExist()
+        onNode(hasTextEqualTo("10:10 – 11:40")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `square widget shows no lessons message when day is over`() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(150.dp, 150.dp))
+        provideComposable {
+            ScheduleWidgetContent(
+                state = state(highlightIndex = null),
+                refreshAction = actionRunCallback<RefreshAction>(),
+                chooseGroupAction = actionStartActivity<MainActivity>(),
+                context = context,
+            )
+        }
+
+        onNode(hasTextEqualTo(WidgetUiState.HEADER_DONE)).assertExists()
+        onNode(hasTextEqualTo("Пар нет")).assertExists()
     }
 
     @Test
@@ -263,7 +358,6 @@ class WidgetRenderTest {
             )
         }
 
-        onNode(hasTextEqualTo("VR11")).assertExists()
         onNode(hasTextEqualTo("Нет данных. Нажмите ↻")).assertExists()
     }
 }
