@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">Расписание СФ УУНиТ</string>
+    <string name="widget_label">Расписание СФ УУНиТ</string>
+    <string name="widget_description">Расписание пар выбранной группы на текущий или следующий учебный день</string>
+
+    <!-- Превью в окне «Добавить на главный экран» -->
+    <!-- «VR11» — название группы, а не опечатка -->
+    <string name="widget_preview_title" tools:ignore="Typos">VR11 • Пн</string>
+    <string name="widget_preview_time">10:10 – 11:40</string>
+    <string name="widget_preview_cabinet">305-ФМИТ</string>
+    <string name="widget_preview_subject">Математика</string>
+</resources>

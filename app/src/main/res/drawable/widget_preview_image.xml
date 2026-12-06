@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Растровое превью для лаунчеров, которые не поддерживают previewLayout
+    (Android 11 и ниже, а также некоторые сторонние лаунчеры).
+    Векторная миниатюра виджета 2×2: шапка, карточка пары и бейдж аудитории.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="120dp"
+    android:viewportWidth="200"
+    android:viewportHeight="120">
+
+    <!-- Фон виджета -->
+    <path
+        android:fillColor="@color/widget_preview_background"
+        android:pathData="M16,0 L184,0 A16,16 0 0 1 200,16 L200,104 A16,16 0 0 1 184,120 L16,120 A16,16 0 0 1 0,104 L0,16 A16,16 0 0 1 16,0 Z" />
+
+    <!-- Рамка -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M16,0.5 L184,0.5 A15.5,15.5 0 0 1 199.5,16 L199.5,104 A15.5,15.5 0 0 1 184,119.5 L16,119.5 A15.5,15.5 0 0 1 0.5,104 L0.5,16 A15.5,15.5 0 0 1 16,0.5 Z"
+        android:strokeColor="#1F000000"
+        android:strokeWidth="1" />
+
+    <!-- «VR11» — акцентная плашка заголовка -->
+    <path
+        android:fillColor="@color/widget_preview_primary"
+        android:pathData="M12,12 L44,12 A3,3 0 0 1 47,15 L47,21 A3,3 0 0 1 44,24 L12,24 A3,3 0 0 1 9,21 L9,15 A3,3 0 0 1 12,12 Z" />
+
+    <!-- День недели рядом с заголовком -->
+    <path
+        android:fillColor="@color/widget_preview_on_surface_variant"
+        android:pathData="M52,15 L84,15 A3,3 0 0 1 84,21 L52,21 A3,3 0 0 1 52,15 Z" />
+
+    <!-- Иконка обновления справа в шапке -->
+    <path
+        android:fillColor="@color/widget_preview_primary"
+        android:pathData="M186,14 A6,6 0 1 1 186,26 A6,6 0 1 1 186,14 Z" />
+
+    <!-- Карточка ближайшей пары -->
+    <path
+        android:fillColor="@color/widget_preview_card"
+        android:pathData="M16,34 L184,34 A10,10 0 0 1 194,44 L194,106 A10,10 0 0 1 184,116 L16,116 A10,10 0 0 1 6,106 L6,44 A10,10 0 0 1 16,34 Z" />
+
+    <!-- Время пары -->
+    <path
+        android:fillColor="@color/widget_preview_on_card"
+        android:pathData="M16,44 L74,44 A3,3 0 0 1 74,50 L16,50 A3,3 0 0 1 16,44 Z" />
+
+    <!-- Бейдж аудитории -->
+    <path
+        android:fillColor="@color/widget_preview_badge"
+        android:pathData="M146,43 L184,43 A4,4 0 0 1 188,47 L188,51 A4,4 0 0 1 184,55 L146,55 A4,4 0 0 1 142,51 L142,47 A4,4 0 0 1 146,43 Z" />
+
+    <!-- Название предмета, первая строка -->
+    <path
+        android:fillColor="@color/widget_preview_on_card"
+        android:pathData="M16,62 L168,62 A3,3 0 0 1 168,68 L16,68 A3,3 0 0 1 16,62 Z" />
+
+    <!-- Название предмета, вторая строка -->
+    <path
+        android:fillColor="@color/widget_preview_on_card"
+        android:pathData="M16,74 L126,74 A3,3 0 0 1 126,80 L16,80 A3,3 0 0 1 16,74 Z" />
+
+    <!-- Преподаватель -->
+    <path
+        android:fillColor="@color/widget_preview_on_surface_variant"
+        android:pathData="M16,90 L96,90 A2.5,2.5 0 0 1 96,95 L16,95 A2.5,2.5 0 0 1 16,90 Z" />
+</vector>

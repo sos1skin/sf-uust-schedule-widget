@@ -1,0 +1,32 @@
+# --- Gradle ---
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# --- Android ---
+app/build/
+/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+/captures
+.externalNativeBuild/
+.cxx/
+release/
+output.json
+
+# --- Android Studio / IntelliJ IDEA ---
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+.navigation/
+
+# --- Прочее ---
+.DS_Store
+Thumbs.db
+*.log
+*.hprof

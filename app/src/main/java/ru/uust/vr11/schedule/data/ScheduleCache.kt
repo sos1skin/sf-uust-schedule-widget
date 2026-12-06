@@ -1,0 +1,114 @@
+package ru.uust.vr11.schedule.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import ru.uust.vr11.schedule.model.DaySchedule
+import ru.uust.vr11.schedule.model.Lesson
+import ru.uust.vr11.schedule.model.ScheduleData
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * Простое JSON-хранилище в SharedPreferences: виджет рисуется мгновенно,
+ * даже если сети нет. Кэш привязан к группе — при её смене он сбрасывается.
+ */
+class ScheduleCache(context: Context) {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+    fun load(): ScheduleData? {
+        val raw = prefs.getString(KEY_PAYLOAD, null) ?: return null
+        return runCatching { fromJson(JSONObject(raw)) }.getOrNull()
+    }
+
+    /** Кэш для конкретной группы: чужие данные не подставляем. */
+    fun loadFor(groupId: Int): ScheduleData? =
+        load()?.takeIf { it.groupId == groupId }
+
+    fun save(data: ScheduleData) {
+        prefs.edit().putString(KEY_PAYLOAD, toJson(data).toString()).apply()
+    }
+
+    fun clear() {
+        prefs.edit().remove(KEY_PAYLOAD).apply()
+    }
+
+    private fun toJson(data: ScheduleData): JSONObject = JSONObject().apply {
+        put("updatedAt", data.updatedAt)
+        put("groupId", data.groupId)
+        put("groupName", data.groupName)
+        put("days", JSONArray().apply {
+            data.days.forEach { day ->
+                put(JSONObject().apply {
+                    put("date", day.date.toString())
+                    put("weekdayTitle", day.weekdayTitle)
+                    put("lessons", JSONArray().apply {
+                        day.lessons.forEach { lesson ->
+                            put(JSONObject().apply {
+                                put("number", lesson.number)
+                                put("type", lesson.type)
+                                put("cabinet", lesson.cabinet)
+                                put("time", lesson.time)
+                                put("subject", lesson.subject)
+                                put("teacher", lesson.teacher)
+                                put("start", lesson.start.toString())
+                                put("end", lesson.end.toString())
+                            })
+                        }
+                    })
+                })
+            }
+        })
+    }
+
+    private fun fromJson(json: JSONObject): ScheduleData {
+        val daysJson = json.optJSONArray("days") ?: JSONArray()
+        val days = buildList {
+            for (i in 0 until daysJson.length()) {
+                val dayJson = daysJson.getJSONObject(i)
+                val lessonsJson = dayJson.optJSONArray("lessons") ?: JSONArray()
+                val lessons = buildList {
+                    for (j in 0 until lessonsJson.length()) {
+                        val lessonJson = lessonsJson.getJSONObject(j)
+                        val start = runCatching { LocalTime.parse(lessonJson.getString("start")) }
+                            .getOrNull() ?: continue
+                        val end = runCatching { LocalTime.parse(lessonJson.getString("end")) }
+                            .getOrNull() ?: continue
+                        add(
+                            Lesson(
+                                number = lessonJson.optString("number"),
+                                type = lessonJson.optString("type"),
+                                cabinet = lessonJson.optString("cabinet"),
+                                time = lessonJson.optString("time"),
+                                subject = lessonJson.optString("subject"),
+                                teacher = lessonJson.optString("teacher"),
+                                start = start,
+                                end = end,
+                            ),
+                        )
+                    }
+                }
+                add(
+                    DaySchedule(
+                        date = LocalDate.parse(dayJson.getString("date")),
+                        weekdayTitle = dayJson.optString("weekdayTitle"),
+                        lessons = lessons,
+                    ),
+                )
+            }
+        }
+        return ScheduleData(
+            updatedAt = json.optLong("updatedAt"),
+            days = days,
+            groupId = json.optInt("groupId"),
+            groupName = json.optString("groupName"),
+        )
+    }
+
+    private companion object {
+        const val PREFERENCES = "schedule_cache"
+        const val KEY_PAYLOAD = "payload"
+    }
+}

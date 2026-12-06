@@ -1,0 +1,94 @@
+package ru.uust.vr11.schedule.domain
+
+import ru.uust.vr11.schedule.model.DaySchedule
+import ru.uust.vr11.schedule.model.Lesson
+import ru.uust.vr11.schedule.model.ScheduleData
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** День, выбранный для показа в виджете. */
+data class SelectedDay(
+    val day: DaySchedule,
+    val isToday: Boolean,
+)
+
+object ScheduleLogic {
+
+    private val WEEKDAYS = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+    private val MONTHS = listOf(
+        "янв", "фев", "мар", "апр", "мая", "июн",
+        "июл", "авг", "сен", "окт", "ноя", "дек",
+    )
+
+    /** Годится ли сегодняшний день для показа: не воскресенье, пары есть и ещё не кончились. */
+    fun isTodayUsable(data: ScheduleData, now: LocalDateTime = LocalDateTime.now()): Boolean {
+        val today = now.toLocalDate()
+        val time = now.toLocalTime()
+        val todayDay = data.dayFor(today) ?: return false
+        return today.dayOfWeek != DayOfWeek.SUNDAY &&
+            todayDay.lessons.isNotEmpty() &&
+            time <= todayDay.lessons.maxOf { it.end }
+    }
+
+    /** Ближайший день после сегодня, в котором есть пары (в пределах загруженных данных). */
+    fun nextStudyDay(data: ScheduleData, now: LocalDateTime = LocalDateTime.now()): DaySchedule? {
+        val today = now.toLocalDate()
+        return data.days.firstOrNull { it.date > today && it.lessons.isNotEmpty() }
+    }
+
+    /**
+     * Умный выбор дня:
+     * 1. сегодня — если это не воскресенье, пары есть и последняя ещё не закончилась;
+     * 2. иначе ближайший следующий день, в котором есть пары;
+     * 3. иначе сегодняшний/последний известный день (пустой или выходной).
+     */
+    fun selectDay(data: ScheduleData, now: LocalDateTime = LocalDateTime.now()): SelectedDay? {
+        if (data.days.isEmpty()) return null
+        val today = now.toLocalDate()
+
+        if (isTodayUsable(data, now)) {
+            return SelectedDay(data.dayFor(today)!!, isToday = true)
+        }
+
+        nextStudyDay(data, now)?.let { return SelectedDay(it, isToday = false) }
+
+        data.dayFor(today)?.let { return SelectedDay(it, isToday = true) }
+        return data.days.firstOrNull { it.date > today }
+            ?.let { SelectedDay(it, isToday = false) }
+            ?: data.days.last().let { SelectedDay(it, isToday = false) }
+    }
+
+    /**
+     * Индекс пары для подсветки: идущая прямо сейчас, иначе ближайшая следующая.
+     * Для будущих дней подсветки нет.
+     */
+    fun highlightIndex(lessons: List<Lesson>, now: LocalDateTime, isToday: Boolean): Int? {
+        if (!isToday) return null
+        val time = now.toLocalTime()
+        lessons.forEachIndexed { index, lesson ->
+            if (!time.isBefore(lesson.start) && !time.isAfter(lesson.end)) return index
+        }
+        return lessons.indexOfFirst { time.isBefore(it.start) }.takeIf { it >= 0 }
+    }
+
+    /** Пара уже прошла — её можно приглушить. */
+    fun isPast(lesson: Lesson, now: LocalDateTime, isToday: Boolean): Boolean =
+        isToday && now.toLocalTime().isAfter(lesson.end)
+
+    /** 30.11.2026 → "Пн, 30 ноя". */
+    fun formatDayLabel(date: LocalDate): String =
+        "${WEEKDAYS[date.dayOfWeek.value - 1]}, ${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
+
+    /** 30.11.2026 → "Пн" — для компактной шапки виджета 2×2. */
+    fun formatShortWeekday(date: LocalDate): String = WEEKDAYS[date.dayOfWeek.value - 1]
+
+    /** Время последнего обновления кэша в формате ЧЧ:мм. */
+    fun formatUpdatedAt(updatedAt: Long): String {
+        if (updatedAt <= 0L) return ""
+        val time = Instant.ofEpochMilli(updatedAt).atZone(ZoneId.systemDefault()).toLocalTime()
+        return "%02d:%02d".format(time.hour, time.minute)
+    }
+}

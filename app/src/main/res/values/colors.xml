@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1F6FEB</color>
+
+    <!-- Превью виджета в окне «Добавить на главный экран» -->
+    <color name="widget_preview_background">#FDFCFF</color>
+    <color name="widget_preview_card">#D7E4FF</color>
+    <color name="widget_preview_primary">#1F6FEB</color>
+    <color name="widget_preview_on_card">#001B3D</color>
+    <color name="widget_preview_on_surface_variant">#44474E</color>
+    <color name="widget_preview_badge">#1F6FEB</color>
+    <color name="widget_preview_on_badge">#FFFFFF</color>
+</resources>
