@@ -41,6 +41,8 @@ class ScheduleWidget : GlanceAppWidget() {
             DpSize(220.dp, 90.dp),
             DpSize(260.dp, 110.dp),
             DpSize(300.dp, 140.dp),
+            // Широкая ячейка на экранах OnePlus / OxygenOS (4 столбца)
+            DpSize(360.dp, 160.dp),
             // 4×3 и крупнее
             DpSize(250.dp, 180.dp),
             DpSize(250.dp, 260.dp),
