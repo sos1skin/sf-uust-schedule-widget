@@ -11,8 +11,11 @@ android {
         applicationId = "ru.uust.vr11.schedule"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // versionName должен совпадать с тегом GitHub-релиза (vX.Y.Z),
+        // versionCode — строго возрастать при каждой публикации: по нему
+        // UpdateChecker решает, предлагать ли обновление.
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     buildTypes {
@@ -85,4 +88,7 @@ dependencies {
     testImplementation("androidx.glance:glance-appwidget-testing:1.1.0")
     // ApplicationProvider для получения контекста в тестах виджета
     testImplementation("androidx.test:core-ktx:1.5.0")
+    // В unit-тестах android.jar — заглушка, и org.json бросает «not mocked».
+    // Настоящая реализация нужна, чтобы проверять парсер релизов GitHub.
+    testImplementation("org.json:json:20240303")
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Пути для FileProvider: установщику APK отдаётся только cache/updates,
+    остальное приватное хранилище приложения наружу не выходит.
+-->
+<paths>
+    <cache-path
+        name="updates"
+        path="updates/" />
+</paths>
