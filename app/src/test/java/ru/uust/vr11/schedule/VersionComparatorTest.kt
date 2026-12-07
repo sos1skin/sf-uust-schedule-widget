@@ -1,9 +1,11 @@
 package ru.uust.vr11.schedule
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.uust.vr11.schedule.domain.UpdateChecker
 import ru.uust.vr11.schedule.model.AppVersion
 
 /**
@@ -60,6 +62,16 @@ class VersionComparatorTest {
         val remote = AppVersion.parse("v1.2.0")!!
 
         assertTrue(installed > remote)
+    }
+
+    @Test
+    fun `current app version is not offered over the published v1_2_0 release`() {
+        // Реальное состояние проекта: в Gradle 1.3.0, последний релиз — v1.2.0.
+        // Диалог показываться не должен.
+        val installed = AppVersion.parse("1.3.0")!!
+        val published = AppVersion.parse("v1.2.0")!!
+
+        assertFalse(UpdateChecker.isNewer(published, installed))
     }
 
     @Test
