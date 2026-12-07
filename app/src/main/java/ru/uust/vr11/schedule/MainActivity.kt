@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -72,14 +74,14 @@ class MainActivity : ComponentActivity() {
  * если пользователь выдал разрешение, установка продолжится с уже скачанного
  * файла, без повторной загрузки.
  */
-@androidx.compose.runtime.Composable
+@Composable
 private fun UpdateHost(updateViewModel: UpdateViewModel) {
     val context = LocalContext.current
     val state by updateViewModel.state.collectAsStateWithLifecycle()
     val message by updateViewModel.messages.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 updateViewModel.onReturnedFromSettings()
