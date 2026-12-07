@@ -14,8 +14,8 @@ android {
         // versionName должен совпадать с тегом GitHub-релиза (vX.Y.Z),
         // versionCode — строго возрастать при каждой публикации: по нему
         // UpdateChecker решает, предлагать ли обновление.
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
     }
 
     buildTypes {
