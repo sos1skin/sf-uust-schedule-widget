@@ -53,6 +53,8 @@ class ScheduleWidget : GlanceAppWidget() {
         if (group == null) {
             // Группа не выбрана — показываем кнопку перехода на главный экран.
             state = WidgetUiState.noGroup(settings)
+            // Обновлять по расписанию нечего — снимаем возможный будильник.
+            LessonAlarmScheduler.scheduleNext(context, null)
         } else {
             val cached = repository.loadCached()?.takeIf { it.groupId == group.id }
 
@@ -61,6 +63,11 @@ class ScheduleWidget : GlanceAppWidget() {
                 ScheduleUpdateWorker.enqueueOnce(context)
             }
             state = buildWidgetState(group.name, cached, settings)
+
+            // Точное локальное обновление: каждая отрисовка заново ставит будильник
+            // на ближайшую границу пары, поэтому виджет переключается сразу после
+            // звонка, а не ждёт WorkManager. Сети в этот момент не нужно.
+            LessonAlarmScheduler.scheduleNext(context, cached)
         }
 
         provideContent {

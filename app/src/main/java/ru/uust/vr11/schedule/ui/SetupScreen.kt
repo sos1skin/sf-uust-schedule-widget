@@ -181,6 +181,11 @@ fun SetupScreen(
                 )
             }
 
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+                BatteryOptimizationHint()
+            }
+
             item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }

@@ -18,4 +18,9 @@
     <string name="widget_preview_next_time_2">13:50</string>
     <string name="widget_preview_next_cabinet_2">201-ФМИТ</string>
     <string name="widget_preview_next_subject_2">Алгоритмы и структуры данных</string>
+
+    <!-- Подсказка про ограничения фоновой работы -->
+    <string name="battery_hint_title">Чтобы пары переключались вовремя</string>
+    <string name="battery_hint_text">Виджет обновляется по звонкам локально, без интернета. Но если в настройках Android включено жёсткое ограничение фоновой работы, система может отложить это обновление на несколько минут. Отключите оптимизацию батареи для приложения — и виджет будет менять пару сразу после звонка.</string>
+    <string name="battery_hint_action">Настройки батареи</string>
 </resources>

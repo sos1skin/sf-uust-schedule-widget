@@ -32,6 +32,9 @@ class ScheduleUpdateWorker(
             // Данные обновились: перерисовываем все экземпляры виджета.
             result.data != null -> {
                 WidgetUpdater.updateScheduleWidget(applicationContext)
+                // Свежее расписание могло сдвинуть границы пар — переставляем
+                // локальный будильник на ближайшую из них.
+                LessonAlarmScheduler.scheduleNext(applicationContext, result.data)
                 Result.success()
             }
             // Группа не выбрана — обновлять нечего.
