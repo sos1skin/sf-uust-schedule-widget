@@ -1,0 +1,444 @@
+package ru.uust.vr11.schedule.ui.theme
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Rect as NativeRect
+import android.graphics.RectF
+import android.graphics.Shader
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import ru.uust.vr11.schedule.model.glass.GlassSettings
+import kotlin.math.roundToInt
+
+/**
+ * Палитра фона приложения.
+ *
+ * Liquid Glass требует, чтобы за стеклом что-то было: без подложки прозрачность
+ * выглядит простым затемнением, и стекло перестаёт читаться. Фон рисуется один
+ * раз на всё приложение, а стеклянные элементы берут из него уже размытый
+ * фрагмент — именно это и есть backdrop blur, в отличие от размытия содержимого
+ * самого элемента.
+ */
+@Immutable
+data class GlassBackdropColors(
+    val top: Color,
+    val bottom: Color,
+    val accents: List<AccentBlob>,
+) {
+    /**
+     * Одно мягкое цветовое пятно поверх градиента.
+     *
+     * @param x центр по горизонтали, доля ширины 0..1
+     * @param y центр по вертикали, доля высоты 0..1
+     * @param radius радиус, доля меньшей стороны 0..1
+     */
+    @Immutable
+    data class AccentBlob(
+        val x: Float,
+        val y: Float,
+        val radius: Float,
+        val color: Color,
+    )
+}
+
+/**
+ * Размытая копия фона в уменьшенном масштабе.
+ *
+ * Копия строится один раз на размер экрана и палитру, поэтому размытие не
+ * попадает в кадр. Дальше каждый стеклянный элемент просто копирует из неё
+ * нужный прямоугольник — это одна операция `drawBitmap`, сравнимая по цене с
+ * обычной заливкой.
+ *
+ * @param bitmap уменьшенный и уже размытый фон
+ * @param scale во сколько раз копия меньше экрана
+ */
+@Immutable
+class BlurredBackdrop(
+    val bitmap: Bitmap,
+    val scale: Float,
+) {
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+        isAntiAlias = true
+    }
+    private val src = NativeRect()
+    private val dst = RectF()
+
+    /**
+     * Копирует участок фона, который оказался бы под элементом, в текущий
+     * `DrawScope`.
+     *
+     * @param origin положение элемента относительно корня фона
+     * @param size размер элемента
+     * @param zoom увеличение фрагмента — имитация линзы стекла
+     * @param alpha непрозрачность подложки
+     */
+    fun drawSlice(
+        drawScope: DrawScope,
+        origin: Offset,
+        size: Size,
+        zoom: Float,
+        alpha: Float,
+    ) {
+        if (size.width <= 0.5f || size.height <= 0.5f) return
+        val bw = bitmap.width
+        val bh = bitmap.height
+        if (bw <= 0 || bh <= 0) return
+
+        val z = 1f + zoom.coerceIn(0f, 0.25f)
+        val fullW = size.width / scale
+        val fullH = size.height / scale
+        val w = (fullW / z).coerceAtMost(bw.toFloat()).coerceAtLeast(1f)
+        val h = (fullH / z).coerceAtMost(bh.toFloat()).coerceAtLeast(1f)
+
+        val cx = origin.x / scale + fullW / 2f
+        val cy = origin.y / scale + fullH / 2f
+        val left = (cx - w / 2f).coerceIn(0f, (bw - w).coerceAtLeast(0f))
+        val top = (cy - h / 2f).coerceIn(0f, (bh - h).coerceAtLeast(0f))
+
+        src.set(
+            left.roundToInt(),
+            top.roundToInt(),
+            (left + w).roundToInt().coerceAtMost(bw),
+            (top + h).roundToInt().coerceAtMost(bh),
+        )
+        if (src.width() <= 0 || src.height() <= 0) return
+
+        dst.set(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
+        paint.alpha = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
+
+        drawScope.drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawBitmap(bitmap, src, dst, paint)
+        }
+    }
+}
+
+/**
+ * Геометрия корня фона: где он находится на экране и какой участок занимает.
+ *
+ * Нужна, чтобы элемент любой вложенности мог перевести своё положение в
+ * координаты размытой копии.
+ */
+@Immutable
+data class GlassBackdropFrame(
+    val backdrop: BlurredBackdrop?,
+    val rootInRoot: Offset,
+    val sizePx: Size,
+) {
+    companion object {
+        val Empty = GlassBackdropFrame(null, Offset.Zero, Size.Zero)
+    }
+}
+
+/** Корень фона текущего экрана. Вне [GlassBackdropHost] эффект отключается. */
+val LocalGlassBackdrop = staticCompositionLocalOf { GlassBackdropFrame.Empty }
+
+/**
+ * Корень стеклянного оформления.
+ *
+ * Рисует фон приложения и строит его размытую копию. Всё, что находится внутри,
+ * видит её через [LocalGlassBackdrop] и берёт фрагмент ровно под собой.
+ *
+ * @param colors палитра фона
+ * @param blurRadiusPx радиус размытия в пикселях; 0 — копия строится без размытия
+ */
+@Composable
+fun GlassBackdropHost(
+    colors: GlassBackdropColors,
+    blurRadiusPx: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var sizePx by remember { mutableStateOf(Size.Zero) }
+    var rootPos by remember { mutableStateOf(Offset.Zero) }
+
+    val backdrop = remember(colors, sizePx, blurRadiusPx) {
+        buildBlurredBackdrop(colors, sizePx, blurRadiusPx)
+    }
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned {
+                val nextSize = Size(it.size.width.toFloat(), it.size.height.toFloat())
+                if (nextSize != sizePx) sizePx = nextSize
+                rootPos = it.positionInRoot()
+            }
+            .drawBehind { drawBackdrop(colors) },
+    ) {
+        CompositionLocalProvider(
+            LocalGlassBackdrop provides GlassBackdropFrame(backdrop, rootPos, sizePx),
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Смещение элемента относительно корня фона.
+ *
+ * Возвращает состояние, которое читается **внутри** `drawBehind`: тогда
+ * прокрутка вызывает перерисовку без рекомпозиции карточки, и список
+ * прокручивается без просадок.
+ */
+@Composable
+fun rememberBackdropOffset(): androidx.compose.runtime.MutableState<Offset> =
+    remember { mutableStateOf(Offset.Zero) }
+
+/** Записывает положение элемента относительно корня фона в [state]. */
+fun Modifier.trackBackdrop(
+    state: androidx.compose.runtime.MutableState<Offset>,
+    rootInRoot: Offset,
+): Modifier = onGloballyPositioned { coordinates ->
+    state.value = coordinates.positionInRoot() - rootInRoot
+}
+
+/** Рисует фон: вертикальный градиент и мягкие цветовые пятна. */
+fun DrawScope.drawBackdrop(colors: GlassBackdropColors) {
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(colors.top, colors.bottom),
+            start = Offset.Zero,
+            end = Offset(size.width * 0.35f, size.height),
+        ),
+    )
+    colors.accents.forEach { blob ->
+        val radius = (blob.radius * size.minDimension).coerceAtLeast(1f)
+        val center = Offset(blob.x * size.width, blob.y * size.height)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(blob.color, blob.color.copy(alpha = 0f)),
+                center = center,
+                radius = radius,
+            ),
+            radius = radius,
+            center = center,
+        )
+    }
+}
+
+/**
+ * Строит уменьшенную и размытую копию фона.
+ *
+ * Работает на всех версиях от Android 8 и не зависит от поддержки эффектов
+ * конкретной прошивкой: сначала уменьшение в [DOWNSCALE] раз, затем несколько
+ * проходов box blur по пиксельному массиву. На маленькой копии это стоит
+ * единицы миллисекунд и происходит только при смене размера или палитры.
+ */
+private fun buildBlurredBackdrop(
+    colors: GlassBackdropColors,
+    sizePx: Size,
+    radiusPx: Float,
+): BlurredBackdrop? {
+    if (sizePx.width <= 0f || sizePx.height <= 0f) return null
+
+    return runCatching {
+        val scale = DOWNSCALE
+        val w = (sizePx.width / scale).roundToInt()
+            .coerceIn(MIN_DIMENSION, sizePx.width.roundToInt().coerceAtLeast(MIN_DIMENSION))
+        val h = (sizePx.height / scale).roundToInt()
+            .coerceIn(MIN_DIMENSION, sizePx.height.roundToInt().coerceAtLeast(MIN_DIMENSION))
+
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val gradient = LinearGradient(
+            0f,
+            0f,
+            w * 0.35f,
+            h.toFloat(),
+            intArrayOf(colors.top.toArgb(), colors.bottom.toArgb()),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = gradient
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+
+        colors.accents.forEach { blob ->
+            val radius = (blob.radius * minOf(w, h)).coerceAtLeast(1f)
+            val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val solid = blob.color.toArgb()
+            blobPaint.shader = RadialGradient(
+                blob.x * w,
+                blob.y * h,
+                radius,
+                intArrayOf(solid, solid and 0x00FFFFFF),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(blob.x * w, blob.y * h, radius, blobPaint)
+        }
+
+        // Радиус задан в пикселях экрана — переводим в масштаб копии.
+        val radiusInCopy = (radiusPx / scale).roundToInt()
+        if (radiusInCopy > 0) boxBlurInPlace(bitmap, radiusInCopy)
+
+        BlurredBackdrop(bitmap, scale)
+    }.getOrNull()
+}
+
+/**
+ * Box blur по пикселям копии (два прохода, горизонтальный и вертикальный).
+ *
+ * Работает на маленькой bitmap, поэтому обходится без RenderScript и
+ * RenderEffect: одинаковый результат на любой версии Android, без риска, что
+ * конкретная прошивка проигнорирует эффект.
+ */
+private fun boxBlurInPlace(bitmap: Bitmap, radius: Int) {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0 || radius <= 0) return
+
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    val temp = IntArray(w * h)
+    horizontalBlur(pixels, temp, w, h, radius)
+    verticalBlur(temp, pixels, w, h, radius)
+
+    bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+}
+
+private fun horizontalBlur(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int) {
+    val window = radius * 2 + 1
+    for (y in 0 until h) {
+        val row = y * w
+        var a = 0
+        var r = 0
+        var g = 0
+        var b = 0
+        for (i in -radius..radius) {
+            val pixel = src[row + i.coerceIn(0, w - 1)]
+            a += (pixel ushr 24) and 0xFF
+            r += (pixel ushr 16) and 0xFF
+            g += (pixel ushr 8) and 0xFF
+            b += pixel and 0xFF
+        }
+        for (x in 0 until w) {
+            dst[row + x] = ((a / window) shl 24) or
+                ((r / window) shl 16) or
+                ((g / window) shl 8) or
+                (b / window)
+
+            val incoming = src[row + (x + radius + 1).coerceAtMost(w - 1)]
+            val outgoing = src[row + (x - radius).coerceAtLeast(0)]
+            a += ((incoming ushr 24) and 0xFF) - ((outgoing ushr 24) and 0xFF)
+            r += ((incoming ushr 16) and 0xFF) - ((outgoing ushr 16) and 0xFF)
+            g += ((incoming ushr 8) and 0xFF) - ((outgoing ushr 8) and 0xFF)
+            b += (incoming and 0xFF) - (outgoing and 0xFF)
+        }
+    }
+}
+
+private fun verticalBlur(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int) {
+    val window = radius * 2 + 1
+    for (x in 0 until w) {
+        var a = 0
+        var r = 0
+        var g = 0
+        var b = 0
+        for (i in -radius..radius) {
+            val pixel = src[i.coerceIn(0, h - 1) * w + x]
+            a += (pixel ushr 24) and 0xFF
+            r += (pixel ushr 16) and 0xFF
+            g += (pixel ushr 8) and 0xFF
+            b += pixel and 0xFF
+        }
+        for (y in 0 until h) {
+            dst[y * w + x] = ((a / window) shl 24) or
+                ((r / window) shl 16) or
+                ((g / window) shl 8) or
+                (b / window)
+
+            val incoming = src[(y + radius + 1).coerceAtMost(h - 1) * w + x]
+            val outgoing = src[(y - radius).coerceAtLeast(0) * w + x]
+            a += ((incoming ushr 24) and 0xFF) - ((outgoing ushr 24) and 0xFF)
+            r += ((incoming ushr 16) and 0xFF) - ((outgoing ushr 16) and 0xFF)
+            g += ((incoming ushr 8) and 0xFF) - ((outgoing ushr 8) and 0xFF)
+            b += (incoming and 0xFF) - (outgoing and 0xFF)
+        }
+    }
+}
+
+/**
+ * Цвета фона под текущие оттенки стекла и светлую/тёмную схему.
+ *
+ * В тёмной схеме фон — чёрный, без серого градиента и без цветных пятен: на
+ * OLED такой фон даёт максимальную глубину, а стекло поверх него читается за
+ * счёт собственной кромки и блика. Цветные пятна оставлены только в светлой
+ * схеме, где без них прозрачность выглядела бы просто серой пеленой.
+ */
+fun backdropColorsFor(
+    settings: GlassSettings,
+    dark: Boolean,
+): GlassBackdropColors {
+    val tint = Color(settings.tint)
+    val cardTint = Color(settings.cardTint)
+    val panelTint = Color(settings.panelTint)
+
+    return if (dark) {
+        GlassBackdropColors(
+            top = OledBlack,
+            bottom = OledBlack,
+            // Пятна — не украшение, а материал для размытия. Без них за стеклом
+            // чёрная пустота: размывать нечего, и пластина читается ровной серой
+            // плитой. Настолько слабые, что фон остаётся чёрным, но под стеклом
+            // появляется перепад — именно он и читается как стекло.
+            accents = listOf(
+                GlassBackdropColors.AccentBlob(0.10f, 0.05f, 0.92f, tint.copy(alpha = 0.30f)),
+                GlassBackdropColors.AccentBlob(0.94f, 0.26f, 0.78f, panelTint.copy(alpha = 0.22f)),
+                GlassBackdropColors.AccentBlob(0.60f, 1.02f, 0.94f, cardTint.copy(alpha = 0.18f)),
+                GlassBackdropColors.AccentBlob(0.02f, 0.62f, 0.58f, cardTint.copy(alpha = 0.12f)),
+            ),
+        )
+    } else {
+        GlassBackdropColors(
+            top = mix(Color(0xFFF3F7FF), tint, 0.14f),
+            bottom = mix(Color(0xFFE6EEFB), panelTint, 0.16f),
+            accents = listOf(
+                GlassBackdropColors.AccentBlob(0.15f, 0.10f, 0.90f, tint.copy(alpha = 0.35f)),
+                GlassBackdropColors.AccentBlob(0.92f, 0.22f, 0.80f, panelTint.copy(alpha = 0.30f)),
+                GlassBackdropColors.AccentBlob(0.70f, 0.95f, 1.00f, cardTint.copy(alpha = 0.28f)),
+                GlassBackdropColors.AccentBlob(0.02f, 0.75f, 0.65f, tint.copy(alpha = 0.22f)),
+            ),
+        )
+    }
+}
+
+/** Линейное смешивание двух цветов: [fraction] — доля [over]. */
+internal fun mix(base: Color, over: Color, fraction: Float): Color {
+    val f = fraction.coerceIn(0f, 1f)
+    return Color(
+        red = base.red * (1f - f) + over.red * f,
+        green = base.green * (1f - f) + over.green * f,
+        blue = base.blue * (1f - f) + over.blue * f,
+        alpha = 1f,
+    )
+}
+
+/** Во сколько раз уменьшается копия фона перед размытием. */
+private const val DOWNSCALE = 6f
+
+/** Минимальный размер копии: меньше — теряется плавность градиента. */
+private const val MIN_DIMENSION = 8

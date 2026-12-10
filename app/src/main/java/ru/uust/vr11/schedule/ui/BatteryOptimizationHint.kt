@@ -6,18 +6,14 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -28,13 +24,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import ru.uust.vr11.schedule.R
+import ru.uust.vr11.schedule.ui.glass.GlassButton
+import ru.uust.vr11.schedule.ui.glass.GlassCard
+import ru.uust.vr11.schedule.ui.glass.GlassSubText
+import ru.uust.vr11.schedule.ui.glass.GlassText
 
 /**
  * Подсказка про энергосбережение.
@@ -64,51 +63,47 @@ fun BatteryOptimizationHint(modifier: Modifier = Modifier) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Surface(
+    // Карточка уровня CARD: в Material 3 это прежняя заливка, в Liquid Glass —
+    // стеклянная поверхность с теми же параметрами, что и остальные карточки.
+    GlassCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        accentColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentPadding = 0.dp,
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(text = "⚡", fontSize = 14.sp)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
+                GlassText(
                     text = stringResource(R.string.battery_hint_title),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
+            GlassSubText(
                 text = stringResource(R.string.battery_hint_text),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
             if (unrestricted) {
                 // Уже настроено — лишнюю кнопку не показываем.
-                Text(
+                GlassText(
                     text = "✓ Ограничений нет",
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
                 )
             } else {
-                TextButton(
+                GlassButton(
                     onClick = {
                         haptics.click()
                         context.openBatterySettings()
                     },
-                    contentPadding = PaddingValues(
-                        horizontal = 4.dp,
-                        vertical = 2.dp,
-                    ),
+                    horizontalPadding = 8.dp,
+                    verticalPadding = 4.dp,
                 ) {
                     Text(stringResource(R.string.battery_hint_action))
                 }

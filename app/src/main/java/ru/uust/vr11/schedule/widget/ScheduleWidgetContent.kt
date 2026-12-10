@@ -1,11 +1,21 @@
 package ru.uust.vr11.schedule.widget
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.BitmapImageProvider
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -37,12 +47,89 @@ import androidx.glance.unit.ColorProvider
 import ru.uust.vr11.schedule.R
 import ru.uust.vr11.schedule.model.Lesson
 import ru.uust.vr11.schedule.model.WidgetSettings
+import ru.uust.vr11.schedule.model.glass.GlassSettings
 
-/** Толщина «стеклянной» обводки вокруг виджета и внутренних карточек. */
+/** Толщина обводки в оформлении Material 3. */
 private val BORDER_WIDTH = 1.dp
 
 /** Прозрачность обводки: заметна на тёмных обоях, но не спорит с контентом. */
 private const val BORDER_ALPHA = 0.25f
+
+/**
+ * Подложка вложенной карточки в Liquid Glass.
+ *
+ * Восемь процентов белого: этого хватает, чтобы правый блок читался как
+ * отдельная поверхность поверх стекла, и мало, чтобы он выглядел плотной
+ * непрозрачной плашкой.
+ */
+private val CARD_GLASS_FILL = Color.White.copy(alpha = 0.08f)
+
+/**
+ * Цвет ФИО преподавателя.
+ *
+ * В Material 3 это обычный второстепенный цвет. В стекле он слишком тихий:
+ * подпись идёт поверх размытых обоев, и серый на сером терялся. Поэтому
+ * в стеклянной теме — белый с прозрачностью 85 %: заметно светлее подписи
+ * дня, но всё ещё тише названия пары.
+ */
+private fun teacherColor(palette: WidgetPalette): Color =
+    if (palette.glass == null) {
+        palette.onSurfaceVariant
+    } else {
+        Color.White.copy(alpha = 0.85f)
+    }
+/**
+ * Геометрия и цвета рамки виджета, посчитанные один раз.
+ *
+ * В Material 3 значения совпадают с прежними: рамка 1 dp и карточки со
+ * скруглением 3/4 от внешнего. В Liquid Glass толщина и цвет кромки берутся
+ * из настроек стекла — тех же, что и в приложении.
+ */
+private data class WidgetSkin(
+    val outerRadius: Dp,
+    val cardRadius: Dp,
+    val borderWidth: Dp,
+    val borderColor: Color,
+    val cardBorderColor: Color,
+    val cardFill: Color,
+    /**
+     * Толщина рамки у вложенной карточки.
+     *
+     * В Material 3 она равна общей: карточка «дальше» обведена так же, как
+     * весь виджет. В Liquid Glass рамки нет совсем — снаружи уже есть кромка,
+     * и вторая линия в паре сантиметров от неё выглядела как ошибка вёрстки,
+     * а не как стекло.
+     */
+    val cardBorderWidth: Dp = borderWidth,
+) {
+    companion object {
+        fun of(settings: WidgetSettings, palette: WidgetPalette): WidgetSkin {
+            val glass = palette.glass
+            return if (glass == null) {
+                WidgetSkin(
+                    outerRadius = settings.cornerRadius.dp,
+                    cardRadius = settings.cardCornerRadius.dp,
+                    borderWidth = BORDER_WIDTH,
+                    borderColor = palette.outlineVariant.copy(alpha = BORDER_ALPHA),
+                    cardBorderColor = palette.cardBorder,
+                    cardFill = palette.cardFill,
+                )
+            } else {
+                WidgetSkin(
+                    outerRadius = settings.cornerRadius.dp,
+                    cardRadius = settings.cardCornerRadius.dp,
+                    borderWidth = glass.borderWidth.coerceIn(0, 6).dp,
+                    borderColor = palette.outlineVariant,
+                    cardBorderColor = Color.Transparent,
+                    // Только светлая полупрозрачная подложка: она отделяет
+                    // правый блок от левого, но не рисует вторую рамку.
+                    cardFill = CARD_GLASS_FILL,
+                    cardBorderWidth = 0.dp,
+                )
+            }
+        }
+    }
+}
 
 /** Всё, что нужно виджету для отрисовки — уже посчитано заранее. */
 data class WidgetUiState(
@@ -164,17 +251,32 @@ private fun modeFor(width: Dp, height: Dp): WidgetMode = when {
     else -> WidgetMode.Square
 }
 
+/**
+ * Содержимое виджета.
+ *
+ * @param glass параметры Liquid Glass; `null` — оформление Material 3.
+ *   Значение приходит из того же DataStore, что и тема приложения, поэтому
+ *   виджет и приложение не могут разойтись по оформлению.
+ */
 @Composable
 fun ScheduleWidgetContent(
     state: WidgetUiState,
     refreshAction: Action,
     chooseGroupAction: Action,
     context: Context,
+    glass: GlassSettings? = null,
+    /**
+     * Действие по нажатию в любом пустом месте виджета.
+     *
+     * По умолчанию совпадает с [chooseGroupAction]: это открытие приложения,
+     * и без отдельного аргумента виджет ведёт себя как раньше. Кнопки внутри
+     * переопределяют нажатие своим действием.
+     */
+    openAppAction: Action = chooseGroupAction,
 ) {
     val settings = state.settings
-    val palette = widgetPalette(settings, context)
-    val outerRadius = settings.cornerRadius.dp
-    val cardRadius = settings.cardCornerRadius.dp
+    val palette = widgetPalette(settings, context, glass)
+    val skin = WidgetSkin.of(settings, palette)
 
     val size = LocalSize.current
     val mode = modeFor(size.width, size.height)
@@ -184,37 +286,67 @@ fun ScheduleWidgetContent(
         WidgetMode.Wide -> 12.dp
     }
 
-    // Обводка «в один пиксель»: внешний слой — цвет контура, внутренний — фон
-    // виджета. Такой бутерброд даёт ровную рамку без отдельных drawable и
-    // выглядит одинаково на светлых и тёмных обоях.
+    // Стеклянный фон рисуется в Bitmap один раз на размер и палитру: Glance
+    // не умеет ни размывать, ни градиенты, а готовый Bitmap система рисует
+    // штатно и без вычислений при каждом обновлении.
+    val glassBackground = rememberGlassBackground(palette, skin, size, context)
+
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(palette.outlineVariant.copy(alpha = BORDER_ALPHA))
-            .cornerRadius(outerRadius)
-            .padding(BORDER_WIDTH),
+            .widgetFrame(glassBackground, palette, skin)
+            // Нажатие в любом месте открывает приложение: виджет — это ярлык на
+            // расписание, и ожидание «нажму на заголовок» здесь лишнее. Кнопки
+            // внутри перекрывают этот обработчик своими действиями.
+            .clickable(openAppAction)
+            .padding(skin.borderWidth + padding),
     ) {
-        Box(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(palette.background)
-                .cornerRadius((outerRadius - BORDER_WIDTH).coerceAtLeast(0.dp))
-                .padding(padding),
-        ) {
-            WidgetBody(
-                state = state,
-                refreshAction = refreshAction,
-                chooseGroupAction = chooseGroupAction,
-                palette = palette,
-                mode = mode,
-                width = size.width,
-                height = size.height,
-                padding = padding,
-                cardRadius = cardRadius,
-            )
-        }
+        WidgetBody(
+            state = state,
+            refreshAction = refreshAction,
+            chooseGroupAction = chooseGroupAction,
+            palette = palette,
+            skin = skin,
+            mode = mode,
+            width = size.width,
+            height = size.height,
+            padding = padding,
+        )
     }
+}
+
+/**
+ * Рамка виджета: готовый стеклянный Bitmap или бутерброд из двух цветов.
+ *
+ * В Material 3 рамка — внешний слой цвета контура и внутренний слой фона:
+ * разница в [WidgetSkin.borderWidth] даёт ровный контур без отдельных drawable.
+ * В Liquid Glass тот же контур уже нарисован внутри Bitmap вместе с бликом,
+ * поэтому здесь остаётся только фон.
+ */
+private fun GlanceModifier.widgetFrame(
+    background: ImageProvider?,
+    palette: WidgetPalette,
+    skin: WidgetSkin,
+): GlanceModifier {
+    val outer = cornerRadius(skin.outerRadius)
+
+    if (background != null) {
+        return this
+            .background(background)
+            .then(outer)
+    }
+
+    // Без Bitmap (или в Material 3) — контур отдельным слоем.
+    val withBorder = if (skin.borderWidth > 0.dp) {
+        this.background(skin.borderColor)
+            .then(outer)
+            .padding(skin.borderWidth)
+    } else {
+        this.then(outer)
+    }
+
+    return withBorder.background(palette.background)
 }
 
 /** Содержимое виджета без внешней рамки — по режиму вёрстки. */
@@ -224,11 +356,11 @@ private fun WidgetBody(
     refreshAction: Action,
     chooseGroupAction: Action,
     palette: WidgetPalette,
+    skin: WidgetSkin,
     mode: WidgetMode,
     width: Dp,
     height: Dp,
     padding: Dp,
-    cardRadius: Dp,
 ) {
     when {
         !state.groupSelected -> ChooseGroupPrompt(action = chooseGroupAction, palette = palette)
@@ -246,18 +378,172 @@ private fun WidgetBody(
             refreshAction = refreshAction,
             width = (width - padding * 2).coerceAtLeast(120.dp),
             height = (height - padding * 2).coerceAtLeast(60.dp),
-            radius = cardRadius,
+            skin = skin,
             palette = palette,
         )
 
         else -> SquareLayout(
             state = state,
             refreshAction = refreshAction,
-            radius = cardRadius,
+            skin = skin,
             palette = palette,
             showGroup = width >= 140.dp,
         )
     }
+}
+
+/**
+ * Готовит стеклянный фон виджета или `null`, если он не нужен.
+ *
+ * Bitmap строится один раз на сочетание размера, палитры и параметров стекла:
+ * при каждом обновлении виджета он только переиспользуется. Любая ошибка
+ * отрисовки не должна ломать виджет, поэтому результат обёрнут в [runCatching].
+ */
+@Composable
+private fun rememberGlassBackground(
+    palette: WidgetPalette,
+    skin: WidgetSkin,
+    size: DpSize,
+    context: Context,
+): ImageProvider? {
+    val glass = palette.glass ?: return null
+    if (!glass.lightingEnabled && glass.borderWidth <= 0) return null
+
+    val density = context.resources.displayMetrics.density
+
+    return remember(palette, skin, size, density) {
+        runCatching {
+            buildGlassBackground(
+                widthPx = (size.width.value * density).toInt().coerceIn(1, MAX_BACKGROUND_PX),
+                heightPx = (size.height.value * density).toInt().coerceIn(1, MAX_BACKGROUND_PX),
+                radiusPx = skin.outerRadius.value * density,
+                fill = palette.background,
+                highlight = palette.highlight,
+                highlightAlpha = (glass.highlight / 100f).coerceIn(0f, 1f) *
+                    (if (glass.lightingEnabled) 1f else 0f),
+                rimAlpha = (glass.rimLight / 100f).coerceIn(0f, 1f) *
+                    (if (glass.lightingEnabled) 1f else 0f),
+                borderColor = skin.borderColor,
+                borderWidthPx = skin.borderWidth.value * density,
+            )
+        }.getOrNull()
+    }
+}
+
+/** Предел стороны Bitmap: больше виджета на рабочем столе не бывает. */
+private const val MAX_BACKGROUND_PX = 1024
+
+/**
+ * Рисует стеклянную подложку виджета: заливка, блик сверху и кромка.
+ *
+ * @param fill цвет подложки с уже посчитанной прозрачностью
+ * @param highlight цвет блика
+ * @param highlightAlpha сила блика 0..1
+ * @param rimAlpha сила нижней подсветки 0..1
+ * @param borderColor цвет кромки
+ * @param borderWidthPx толщина кромки в пикселях
+ */
+private fun buildGlassBackground(
+    widthPx: Int,
+    heightPx: Int,
+    radiusPx: Float,
+    fill: Color,
+    highlight: Color,
+    highlightAlpha: Float,
+    rimAlpha: Float,
+    borderColor: Color,
+    borderWidthPx: Float,
+): ImageProvider? {
+    val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
+    val radius = radiusPx.coerceIn(0f, minOf(widthPx, heightPx) / 2f)
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = fill.toArgb()
+    canvas.drawRoundRect(rect, radius, radius, paint)
+
+    // Блик сверху: свет падает на верхнюю грань стекла и растворяется к низу.
+    if (highlightAlpha > 0.01f) {
+        val h = highlight.toArgb()
+        paint.shader = LinearGradient(
+            0f,
+            0f,
+            0f,
+            heightPx * 0.75f,
+            intArrayOf(
+                withAlpha(h, highlightAlpha * 0.30f),
+                withAlpha(h, highlightAlpha * 0.08f),
+                withAlpha(h, 0f),
+            ),
+            floatArrayOf(0f, 0.35f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = null
+    }
+
+    // Нижняя кромка: слабый отражённый свет, он «отрывает» стекло от обоев.
+    if (rimAlpha > 0.01f) {
+        val h = highlight.toArgb()
+        paint.shader = LinearGradient(
+            0f,
+            heightPx.toFloat(),
+            0f,
+            heightPx * 0.6f,
+            intArrayOf(
+                withAlpha(h, rimAlpha * 0.10f),
+                withAlpha(h, 0f),
+            ),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = null
+    }
+
+    // Кромка: по периметру, но не однотонной линией, а градиентом от светлого
+    // угла к тёмному — так грань ловит свет, как настоящее стекло. Тот же
+    // приём, что и у стеклянных карточек в приложении, иначе виджет и
+    // приложение выглядели бы из разных наборов.
+    if (borderWidthPx > 0.2f) {
+        val b = borderColor.toArgb()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = borderWidthPx
+        paint.shader = LinearGradient(
+            0f,
+            0f,
+            widthPx.toFloat(),
+            heightPx.toFloat(),
+            intArrayOf(
+                withAlpha(b, alphaOf(b) * 1.6f),
+                withAlpha(b, alphaOf(b)),
+                withAlpha(b, alphaOf(b) * 0.30f),
+            ),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        val inset = borderWidthPx / 2f
+        canvas.drawRoundRect(
+            RectF(inset, inset, widthPx - inset, heightPx - inset),
+            (radius - inset).coerceAtLeast(0f),
+            (radius - inset).coerceAtLeast(0f),
+            paint,
+        )
+        paint.shader = null
+    }
+
+    return BitmapImageProvider(bitmap)
+}
+
+/** Тот же цвет с другой альфой. */
+/** Текущая прозрачность цвета как доля 0..1. */
+private fun alphaOf(color: Int): Float = ((color ushr 24) and 0xFF) / 255f
+
+/** Цвет с другой прозрачностью. */
+private fun withAlpha(color: Int, alpha: Float): Int {
+    val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()
+    return (a shl 24) or (color and 0x00FFFFFF)
 }
 
 /* ------------------------------------------------------------------ */
@@ -270,7 +556,7 @@ private fun WideLayout(
     refreshAction: Action,
     width: Dp,
     height: Dp,
-    radius: Dp,
+    skin: WidgetSkin,
     palette: WidgetPalette,
 ) {
     // Низкая ячейка (4×2 на плотной сетке) — мельче шрифты левой колонки.
@@ -322,7 +608,7 @@ private fun WideLayout(
                 // Тип занятия и аудитория — на мягкой акцентной подложке.
                 LessonBadge(
                     text = badgeText(focus),
-                    radius = radius,
+                    radius = skin.cardRadius,
                     container = palette.primaryContainer,
                     content = palette.onPrimaryContainer,
                     fontSize = if (dense) 8 else 9,
@@ -333,7 +619,7 @@ private fun WideLayout(
                     Text(
                         text = focus.teacher,
                         style = TextStyle(
-                            ColorProvider(palette.onSurfaceVariant),
+                            ColorProvider(teacherColor(palette)),
                             fontSize = 9.sp,
                         ),
                         maxLines = 1,
@@ -391,9 +677,7 @@ private fun WideLayout(
             // defaultWeight() в Row забирает всю оставшуюся ширину: пустого
             // отступа справа не остаётся, высота — до низа виджета.
             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-            radius = radius,
-            fill = palette.surfaceVariant.copy(alpha = 0.6f),
-            border = palette.outlineVariant.copy(alpha = BORDER_ALPHA),
+            skin = skin,
             innerPadding = 8.dp,
         ) {
             val next = state.nextLessons
@@ -491,7 +775,7 @@ private fun NextLessonItem(lesson: Lesson, palette: WidgetPalette) {
 private fun SquareLayout(
     state: WidgetUiState,
     refreshAction: Action,
-    radius: Dp,
+    skin: WidgetSkin,
     palette: WidgetPalette,
     showGroup: Boolean,
 ) {
@@ -569,7 +853,7 @@ private fun SquareLayout(
             if (badge.isNotBlank()) {
                 LessonBadge(
                     text = badge,
-                    radius = radius,
+                    radius = skin.cardRadius,
                     container = palette.primaryContainer,
                     content = palette.onPrimaryContainer,
                     fontSize = 8,
@@ -730,29 +1014,43 @@ private fun RefreshIcon(action: Action, palette: WidgetPalette, size: Dp) {
  * Контейнер с тонкой обводкой.
  *
  * Glance не умеет рисовать border напрямую, поэтому рамка — это внешний слой
- * цвета [border] с внутренним слоем цвета [fill]: разница в [BORDER_WIDTH]
- * и даёт контур.
+ * цвета обводки с внутренним слоем заливки: разница в толщине кромки и даёт
+ * контур. Толщина и цвета берутся из [WidgetSkin]: в Liquid Glass это значения
+ * из настроек стекла, в Material 3 — прежние 1 dp и 25 % прозрачности.
  */
 @Composable
 private fun BorderedCard(
     modifier: GlanceModifier,
-    radius: Dp,
-    fill: Color,
-    border: Color,
+    skin: WidgetSkin,
     innerPadding: Dp,
     content: @Composable () -> Unit,
 ) {
+    val border = skin.cardBorderWidth
+    val inner = (skin.cardRadius - border).coerceAtLeast(0.dp)
+
+    if (border <= 0.dp) {
+        Box(
+            modifier = modifier
+                .background(skin.cardFill)
+                .cornerRadius(skin.cardRadius)
+                .padding(innerPadding),
+        ) {
+            content()
+        }
+        return
+    }
+
     Box(
         modifier = modifier
-            .background(border)
-            .cornerRadius(radius)
-            .padding(BORDER_WIDTH),
+            .background(skin.cardBorderColor)
+            .cornerRadius(skin.cardRadius)
+            .padding(border),
     ) {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(fill)
-                .cornerRadius((radius - BORDER_WIDTH).coerceAtLeast(0.dp))
+                .background(skin.cardFill)
+                .cornerRadius(inner)
                 .padding(innerPadding),
         ) {
             content()

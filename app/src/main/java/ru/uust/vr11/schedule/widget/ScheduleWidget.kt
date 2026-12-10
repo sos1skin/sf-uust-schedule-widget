@@ -46,7 +46,11 @@ class ScheduleWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = ScheduleRepository(context)
-        val settings = SettingsStore(context).widgetSettingsOnce()
+        val store = SettingsStore(context)
+        val settings = store.widgetSettingsOnce()
+        // Оформление читается из того же DataStore, что и тема приложения:
+        // виджет и приложение не могут разойтись.
+        val appearance = resolveWidgetAppearance(store.themeSettingsOnce())
         val group = repository.selectedGroup()
 
         val state: WidgetUiState
@@ -76,6 +80,10 @@ class ScheduleWidget : GlanceAppWidget() {
                 refreshAction = refreshAction(),
                 chooseGroupAction = chooseGroupAction(),
                 context = context,
+                glass = appearance.glass,
+                // Нажатие в любом месте открывает приложение: виджет — ярлык на
+                // расписание, а не только кнопка выбора группы.
+                openAppAction = chooseGroupAction(),
             )
         }
     }

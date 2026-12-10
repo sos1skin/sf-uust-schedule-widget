@@ -13,8 +13,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import ru.uust.vr11.schedule.data.theme.ThemeJson
 import ru.uust.vr11.schedule.model.WidgetSettings
 import ru.uust.vr11.schedule.model.WidgetTheme
+import ru.uust.vr11.schedule.model.theme.AppThemeMode
+import ru.uust.vr11.schedule.model.theme.ThemeSettings
 import java.io.IOException
 
 /** Выбранная пользователем группа. */
@@ -40,6 +43,43 @@ class SettingsStore(context: Context) {
             if (throwable is IOException) emit(emptyPreferences()) else throw throwable
         }
         .map { preferences -> preferences.toSelectedGroup() }
+
+    /**
+     * Оформление приложения: активная тема, параметры стекла и профили.
+     *
+     * Живёт в том же DataStore, что группа и настройки виджета: второго
+     * хранилища не создаётся, а виджет читает оформление тем же путём.
+     */
+    val themeSettings: Flow<ThemeSettings> = store.data
+        .catch { throwable ->
+            if (throwable is IOException) emit(emptyPreferences()) else throw throwable
+        }
+        .map { preferences ->
+            // Битый JSON не должен ломать запуск: подставляем оформление
+            // по умолчанию (Material 3), как будто настроек ещё нет.
+            ThemeJson.parse(preferences[KEY_THEME_SETTINGS]) ?: ThemeSettings.Default
+        }
+
+    /** Однократное чтение оформления — для отрисовки виджета. */
+    suspend fun themeSettingsOnce(): ThemeSettings = themeSettings.first()
+
+    /** Сохраняет оформление целиком. */
+    suspend fun saveThemeSettings(settings: ThemeSettings) {
+        val normalized = settings.normalized()
+        store.edit { preferences ->
+            preferences[KEY_THEME_SETTINGS] = ThemeJson.encode(normalized)
+        }
+    }
+
+    /** Точечное изменение оформления от органов управления. */
+    suspend fun updateThemeSettings(transform: (ThemeSettings) -> ThemeSettings) {
+        saveThemeSettings(transform(themeSettingsOnce()))
+    }
+
+    /** Переключает активную тему приложения. */
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        updateThemeSettings { it.copy(mode = mode) }
+    }
 
     /** Настройки внешнего вида виджета. */
     val widgetSettings: Flow<WidgetSettings> = store.data
@@ -144,5 +184,8 @@ class SettingsStore(context: Context) {
         val KEY_THEME = stringPreferencesKey("widget_theme")
         val KEY_SHOW_TEACHER = booleanPreferencesKey("widget_show_teacher")
         val KEY_SHOW_NUMBERS = booleanPreferencesKey("widget_show_numbers")
+
+        /** Оформление приложения одним JSON: тема, профили, параметры стекла. */
+        val KEY_THEME_SETTINGS = stringPreferencesKey("theme_settings")
     }
 }
