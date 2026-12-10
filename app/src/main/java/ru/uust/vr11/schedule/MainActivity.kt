@@ -7,19 +7,22 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ru.uust.vr11.schedule.ui.SetupScreen
+import ru.uust.vr11.schedule.ui.AppShell
 import ru.uust.vr11.schedule.ui.SetupViewModel
-import ru.uust.vr11.schedule.ui.theme.ScheduleTheme
+import ru.uust.vr11.schedule.ui.theme.AppTheme
 import ru.uust.vr11.schedule.ui.update.UpdateDialog
 import ru.uust.vr11.schedule.ui.update.UpdateUiState
 import ru.uust.vr11.schedule.ui.update.UpdateViewModel
@@ -45,9 +48,23 @@ class MainActivity : ComponentActivity() {
         ScheduleUpdateWorker.enqueuePeriodic(this)
 
         setContent {
-            ScheduleTheme {
-                Surface {
-                    SetupScreen(
+            // Оформление читается из DataStore: смена темы не требует перезапуска,
+            // а до первой эмиссии показывается Material 3 — как у существующих
+            // пользователей, чтобы обновление не меняло интерфейс неожиданно.
+            val themeState by viewModel.state.collectAsStateWithLifecycle()
+
+            AppTheme(
+                theme = themeState.themeSettings,
+                darkTheme = isSystemInDarkTheme(),
+            ) {
+                Surface(
+                    color = if (themeState.themeSettings.isGlass) {
+                        Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                ) {
+                    AppShell(
                         viewModel = viewModel,
                         onAddWidget = ::requestPinWidget,
                     )

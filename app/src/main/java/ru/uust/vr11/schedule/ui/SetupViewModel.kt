@@ -3,6 +3,11 @@ package ru.uust.vr11.schedule.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +21,12 @@ import ru.uust.vr11.schedule.model.Group
 import ru.uust.vr11.schedule.model.ScheduleData
 import ru.uust.vr11.schedule.model.WidgetSettings
 import ru.uust.vr11.schedule.model.WidgetTheme
+
+import ru.uust.vr11.schedule.model.glass.GlassMaterial
+import ru.uust.vr11.schedule.model.glass.GlassPresets
+import ru.uust.vr11.schedule.model.glass.GlassSettings
+import ru.uust.vr11.schedule.model.theme.AppThemeMode
+import ru.uust.vr11.schedule.model.theme.ThemeSettings
 import ru.uust.vr11.schedule.widget.ScheduleUpdateWorker
 import ru.uust.vr11.schedule.widget.WidgetUpdater
 
@@ -34,6 +45,8 @@ data class SetupUiState(
     val scheduleLoading: Boolean = false,
     val message: String? = null,
     val widgetSettings: WidgetSettings = WidgetSettings(),
+    /** Оформление приложения: тема, параметры стекла, профили. */
+    val themeSettings: ThemeSettings = ThemeSettings.Default,
 ) {
     /** Группы, отфильтрованные по введённому тексту. */
     val filteredGroups: List<Group>
@@ -52,9 +65,30 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(SetupUiState())
     val state: StateFlow<SetupUiState> = _state.asStateFlow()
 
+    /**
+     * Отложенная запись оформления и перерисовка виджета.
+     *
+     * Одно перетаскивание ползунка присылает десятки изменений. Если на каждое
+     * писать в DataStore и обновлять виджет, виджет отстаёт на секунды: записи
+     * выстраиваются в очередь, каждая со сбросом на диск, и последняя доходит
+     * до рабочего стола уже когда пользователь успел передумать. Поэтому
+     * запись и обновление откладываются на [ApplyDelayMs], и выполняется только
+     * последнее состояние.
+     */
+    private var applyJob: Job? = null
+
+    /**
+     * Область для записи изменений.
+     *
+     * Не `viewModelScope`: последнее изменение должно дописаться, даже если
+     * экран закрыли сразу после того, как отпустили ползунок.
+     */
+    private val applyScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     init {
         observeSelectedGroup()
         observeWidgetSettings()
+        observeThemeSettings()
         loadFaculties()
     }
 
@@ -66,6 +100,13 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun observeThemeSettings() {
+        viewModelScope.launch {
+            settings.themeSettings.collect { theme ->
+                _state.update { it.copy(themeSettings = theme) }
+            }
+        }
+    }
     private fun observeSelectedGroup() {
         viewModelScope.launch {
             settings.selectedGroup.collect { group ->
@@ -217,17 +258,121 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Каждое изменение настроек сразу пишется в DataStore и применяется
-     * к виджету — пользователь видит результат без перезапуска приложения.
+     * Каждое изменение настроек сразу видно в предпросмотре, а в DataStore и
+     * виджет уходит с короткой паузой — так серия шагов ползунка не превращается
+     * в очередь записей.
      */
-    private fun updateWidgetSettings(transform: (WidgetSettings) -> WidgetSettings) {
+    private fun updateWidgetSettings(
+        flush: Boolean = false,
+        transform: (WidgetSettings) -> WidgetSettings,
+    ) {
         val updated = transform(_state.value.widgetSettings)
         // Оптимистично обновляем превью, не дожидаясь записи на диск.
         _state.update { it.copy(widgetSettings = updated) }
+        apply(flush) { settings.updateWidgetSettings { updated } }
+    }
+    // ---- Оформление приложения ----
 
-        viewModelScope.launch {
-            settings.updateWidgetSettings { updated }
+    /**
+     * Единая точка применения любого изменения оформления.
+     *
+     * Обновление сразу уходит в состояние (предпросмотр реагирует мгновенно),
+     * а запись в DataStore и перерисовка виджета выполняются через [ApplyDelayMs]
+     * или немедленно — см. [apply].
+     *
+     * @param flush `true` для дискретных действий: переключение темы, выбор
+     *   профиля, сброс. Для ползунков — `false`, чтобы не писать на каждый шаг.
+     */
+    private fun updateTheme(
+        flush: Boolean = false,
+        transform: (ThemeSettings) -> ThemeSettings,
+    ) {
+        val updated = transform(_state.value.themeSettings).normalized()
+        _state.update { it.copy(themeSettings = updated) }
+        apply(flush) { settings.saveThemeSettings(updated) }
+    }
+
+    /**
+     * Записывает изменения и обновляет виджет.
+     *
+     * @param flush выполнить немедленно, не дожидаясь паузы
+     * @param persist запись в DataStore
+     */
+    private fun apply(flush: Boolean, persist: suspend () -> Unit) {
+        applyJob?.cancel()
+        applyJob = applyScope.launch {
+            if (!flush) delay(ApplyDelayMs)
+            persist()
+            // Виджет перерисовывается сразу после записи: он читает то же
+            // оформление из DataStore, поэтому задержки между экраном и
+            // рабочим столом нет.
             WidgetUpdater.updateScheduleWidget(getApplication())
         }
     }
+
+    /** Переключение Material 3 ↔ Liquid Glass. */
+    fun setThemeMode(mode: AppThemeMode) = updateTheme(flush = true) { it.copy(mode = mode) }
+
+    /** Любое изменение параметров стекла — с ползунков и переключателей. */
+    fun updateGlass(transform: (GlassSettings) -> GlassSettings) = updateTheme { current ->
+        current.withGlass(transform(current.glass))
+    }
+
+    /**
+     * Выбор материала.
+     *
+     * Ставит его заводские параметры и делает профиль активным: пользователь
+     * выбрал готовый вариант и ждёт именно его. Дальше любые параметры можно
+     * править вручную — профиль останется активным, но будет помечен как
+     * изменённый.
+     */
+    fun applyMaterial(material: GlassMaterial) = updateTheme(flush = true) {
+        it.copy(
+            glass = GlassPresets.defaultsFor(material),
+            activeProfileId = GlassPresets.idFor(material),
+        )
+    }
+
+    /** Применение готового или своего профиля целиком. */
+    fun applyProfile(id: String) = updateTheme(flush = true) { it.applyingProfile(id) }
+
+    /** Сохранение текущих параметров как нового профиля. */
+    fun saveProfileAs(name: String) {
+        updateTheme(flush = true) { it.withNewProfile(it.uniqueProfileId(newProfileId()), name) }
+    }
+
+    /** Переименование профиля. */
+    fun renameProfile(id: String, name: String) =
+        updateTheme(flush = true) { it.renamingProfile(id, name) }
+
+    /** Дублирование профиля. */
+    fun duplicateProfile(id: String) = updateTheme(flush = true) {
+        it.duplicatingProfile(id, it.uniqueProfileId(newProfileId()))
+    }
+
+    /** Сохранить текущие параметры в выбранный профиль. */
+    fun saveIntoProfile(id: String) = updateTheme(flush = true) {
+        it.savingIntoProfile(id, it.uniqueProfileId(newProfileId()))
+    }
+
+    /** Удаление пользовательского профиля. */
+    fun deleteProfile(id: String) = updateTheme(flush = true) { it.removingProfile(id) }
+
+    /** Возврат исходных параметров профиля. */
+    fun resetProfile(id: String) = updateTheme(flush = true) { it.restoringProfile(id) }
+
+    /** Сброс всего оформления: Material 3 и заводской Crystal. */
+    fun resetThemeToDefaults() = updateTheme(flush = true) { ThemeSettings.Default }
+
+    /** Уникальная основа для идентификатора нового профиля. */
+    private fun newProfileId(): String =
+        "custom-" + System.currentTimeMillis().toString(36)
 }
+
+/**
+ * Пауза перед записью оформления и обновлением виджета.
+ *
+ * Достаточно мала, чтобы после отпускания ползунка виджет менялся «сразу», и
+ * достаточно велика, чтобы серия шагов перетаскивания свернулась в одну запись.
+ */
+private const val ApplyDelayMs = 120L
