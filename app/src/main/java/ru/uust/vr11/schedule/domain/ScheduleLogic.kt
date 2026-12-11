@@ -46,6 +46,65 @@ object ScheduleLogic {
     }
 
     /**
+     * Соседний учебный день в направлении [step].
+     *
+     * Учебная неделя — понедельник–суббота, воскресенья в расписании нет. Поэтому
+     * шаг в один календарный день упирался бы в воскресенье и свайп после субботы
+     * просто не срабатывал. Здесь перебираются календарные дни вперёд или назад,
+     * а воскресенья пропускаются: после субботы сразу идёт понедельник следующей
+     * недели.
+     *
+     * Пустой день без пар не пропускается: если в расписании он есть, показать его
+     * нужно — «Пар нет» это тоже ответ.
+     *
+     * Поиск идёт только по загруженным дням. Если нужного дня нет, вызывающая
+     * сторона узнаёт, какую неделю догрузить, через [weekToLoadFor] — сама эта
+     * функция в сеть не ходит и остаётся чистой.
+     *
+     * @param from день, от которого шагаем
+     * @param step -1 назад, +1 вперёд
+     * @return день или `null`, если в загруженных данных его нет
+     */
+    fun neighbourDay(data: ScheduleData, from: LocalDate, step: Int): DaySchedule? {
+        if (step == 0) return null
+        val direction = if (step > 0) 1L else -1L
+        var probe = from
+
+        repeat(MAX_NEIGHBOUR_STEPS) {
+            probe = probe.plusDays(direction)
+            if (probe.dayOfWeek == DayOfWeek.SUNDAY) return@repeat
+            data.dayFor(probe)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Какую неделю догрузить, чтобы шаг [step] от дня [from] стал возможен.
+     *
+     * Смещение считается от текущей недели, потому что именно в этих координатах
+     * сервер и отдаёт расписание. Возвращается `null`, если догружать нечего:
+     * нужная неделя уже есть в кэше, но дня в ней нет (например, каникулы).
+     *
+     * @param reference понедельник текущей недели
+     */
+    fun weekToLoadFor(
+        data: ScheduleData,
+        from: LocalDate,
+        step: Int,
+        reference: LocalDate,
+    ): Int? {
+        if (step == 0) return null
+        val target = from.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            .plusWeeks(if (step > 0) 1L else -1L)
+        val offset = (ChronoUnit.WEEKS.between(reference, target)).toInt()
+        // Уже загружена — значит дальше просто нет дней, и листать некуда.
+        return offset.takeIf { !data.hasWeek(it) }
+    }
+
+    /** Сколько календарных дней перебирать в поисках соседа. */
+    private const val MAX_NEIGHBOUR_STEPS = 21
+
+    /**
      * Умный выбор дня:
      * 1. сегодня — если это не воскресенье, пары есть и последняя ещё не закончилась;
      * 2. иначе ближайший следующий день, в котором есть пары;

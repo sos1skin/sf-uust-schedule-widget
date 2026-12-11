@@ -9,6 +9,7 @@ import ru.uust.vr11.schedule.domain.ScheduleLogic
 import ru.uust.vr11.schedule.model.DaySchedule
 import ru.uust.vr11.schedule.model.Lesson
 import ru.uust.vr11.schedule.model.ScheduleData
+import ru.uust.vr11.schedule.model.WeekOffset
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -81,6 +82,126 @@ class ScheduleLogicTest {
         // в текущей неделе учебных дней больше нет — значит, нужен запрос week=1
         assertNull(ScheduleLogic.nextStudyDay(currentWeekOnly, now))
         assertEquals(nextMonday, ScheduleLogic.selectDay(data, now)!!.day.date)
+    }
+
+    @Test
+    fun `swipe forward from saturday skips sunday`() {
+        // Воскресенья в расписании нет: шаг «плюс день» упирался бы в него.
+        assertNull(data.dayFor(sunday))
+
+        val next = ScheduleLogic.neighbourDay(data, saturday, step = 1)
+
+        assertEquals(nextMonday, next?.date)
+    }
+
+    @Test
+    fun `swipe backward from monday skips sunday`() {
+        // С понедельника назад — тоже через воскресенье, к субботе.
+        val next = ScheduleLogic.neighbourDay(data, nextMonday, step = -1)
+
+        assertEquals(saturday, next?.date)
+    }
+
+    @Test
+    fun `swipe neighbour keeps empty day`() {
+        // Суббота есть в расписании без пар: её показываем, а не перескакиваем.
+        val next = ScheduleLogic.neighbourDay(data, monday.plusDays(4), step = 1)
+
+        assertEquals(saturday, next?.date)
+    }
+
+    @Test
+    fun `swipe neighbour returns null at the end of data`() {
+        // Дальше загруженной недели дней нет — экран по этому сигналу просит данные.
+        assertNull(ScheduleLogic.neighbourDay(data, nextMonday, step = 1))
+        assertNull(ScheduleLogic.neighbourDay(data, monday, step = -1))
+    }
+
+    @Test
+    fun `asks for the next week when the loaded one runs out`() {
+        val reference = WeekOffset.current(monday)
+        val onlyCurrentWeek = ScheduleData(
+            updatedAt = 0L,
+            weeks = mapOf(0 to data.days.filter { it.date <= saturday }),
+        )
+
+        // Суббота — последний день недели: дальше нужна неделя +1.
+        assertEquals(
+            1,
+            ScheduleLogic.weekToLoadFor(onlyCurrentWeek, saturday, step = 1, reference = reference),
+        )
+        // Понедельник — первый: назад нужна неделя -1.
+        assertEquals(
+            -1,
+            ScheduleLogic.weekToLoadFor(onlyCurrentWeek, monday, step = -1, reference = reference),
+        )
+    }
+
+    @Test
+    fun `does not ask for a week that is already loaded`() {
+        val reference = WeekOffset.current(monday)
+        // Неделя +1 уже есть, но дней в ней нет (каникулы): листать некуда, и
+        // запрашивать её повторно нельзя — иначе экран зациклился бы на загрузке.
+        val twoWeeks = ScheduleData(
+            updatedAt = 0L,
+            weeks = mapOf(
+                0 to data.days.filter { it.date <= saturday },
+                1 to emptyList(),
+            ),
+        )
+
+        assertNull(ScheduleLogic.weekToLoadFor(twoWeeks, saturday, step = 1, reference = reference))
+    }
+
+    @Test
+    fun `paging forward keeps going past the second week`() {
+        val reference = WeekOffset.current(monday)
+        // Три недели подряд: после второй листание не должно упираться в конец.
+        val threeWeeks = ScheduleData(
+            updatedAt = 0L,
+            weeks = mapOf(
+                0 to listOf(day(monday, listOf(lesson(10, 11)))),
+                1 to listOf(day(monday.plusWeeks(1), listOf(lesson(10, 11)))),
+                2 to listOf(day(monday.plusWeeks(2), listOf(lesson(10, 11)))),
+            ),
+        )
+
+        assertEquals(
+            monday.plusWeeks(1),
+            ScheduleLogic.neighbourDay(threeWeeks, monday, step = 1)?.date,
+        )
+        assertEquals(
+            monday.plusWeeks(2),
+            ScheduleLogic.neighbourDay(threeWeeks, monday.plusWeeks(1), step = 1)?.date,
+        )
+        // Из третьей недели дальше — загрузка четвёртой, а не конец списка.
+        assertEquals(
+            3,
+            ScheduleLogic.weekToLoadFor(
+                threeWeeks,
+                monday.plusWeeks(2),
+                step = 1,
+                reference = reference,
+            ),
+        )
+    }
+
+    @Test
+    fun `trimmed cache keeps the week in focus`() {
+        val data = ScheduleData(
+            updatedAt = 0L,
+            weeks = (0..6).associateWith { offset ->
+                listOf(day(monday.plusWeeks(offset.toLong()), emptyList()))
+            },
+        )
+
+        val trimmed = data.trimmed(max = 3, focus = 6)
+
+        assertEquals(3, trimmed.weeks.size)
+        // Неделя, которую сейчас видно, обязана остаться.
+        assertTrue(trimmed.hasWeek(6))
+        // Дальние от неё выброшены первыми.
+        assertFalse(trimmed.hasWeek(0))
     }
 
     @Test

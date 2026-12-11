@@ -162,12 +162,17 @@ val LocalGlassBackdrop = staticCompositionLocalOf { GlassBackdropFrame.Empty }
  *
  * @param colors палитра фона
  * @param blurRadiusPx радиус размытия в пикселях; 0 — копия строится без размытия
+ * @param paintBackdrop `false` — фон не рисуется, но размытая копия всё равно
+ *   строится. Нужно предпросмотру: он занимает небольшую плитку, а не весь
+ *   экран, и заливка фона ровно по её границам давала тёмный прямоугольник с
+ *   прямыми углами посреди светлого экрана
  */
 @Composable
 fun GlassBackdropHost(
     colors: GlassBackdropColors,
     blurRadiusPx: Float,
     modifier: Modifier = Modifier,
+    paintBackdrop: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     var sizePx by remember { mutableStateOf(Size.Zero) }
@@ -184,7 +189,9 @@ fun GlassBackdropHost(
                 if (nextSize != sizePx) sizePx = nextSize
                 rootPos = it.positionInRoot()
             }
-            .drawBehind { drawBackdrop(colors) },
+            .then(
+                if (paintBackdrop) Modifier.drawBehind { drawBackdrop(colors) } else Modifier,
+            ),
     ) {
         CompositionLocalProvider(
             LocalGlassBackdrop provides GlassBackdropFrame(backdrop, rootPos, sizePx),

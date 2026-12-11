@@ -97,6 +97,14 @@ fun Modifier.glass(
 /**
  * Рисует все слои стекла. Элемент к этому моменту уже обрезан по контуру.
  *
+ * Слоёв два набора, и выбор между ними — не настройка, а правило платформы.
+ * Функциональный слой (панель, диалог, кнопка) получает полный материал: копию
+ * размытого фона, преломление, блик и глубину. Контентный слой (карточка,
+ * мелкий элемент) получает только тонированную подложку, верхний градиент и
+ * кромку. Причина не в осторожности: стекло под карточкой списка ничего не
+ * отделяет, зато добавляет вторую иерархию, а платит за это каждый кадр
+ * прокрутки — на каждую карточку приходится копия фона.
+ *
  * @param path контур элемента: по нему рисуется кромка
  */
 fun DrawScope.drawGlassLayers(
@@ -109,8 +117,13 @@ fun DrawScope.drawGlassLayers(
     val settings = paint.settings
     val density = (1f - settings.transparencyFor(paint.level)).coerceIn(0f, 1f)
 
+    // Фон под элементом копируется только в функциональном слое. Для карточек
+    // это не «упрощение на всякий случай», а требование к иерархии: материал
+    // существует, чтобы отделить управление от содержимого.
+    val functional = paint.level.isFunctional
+    val backdrop = if (functional) paint.backdrop else null
+
     // 1. Backdrop blur. `null` приходит из `paintFor`, когда размытие выключено.
-    val backdrop = paint.backdrop
     backdrop?.drawSlice(
         drawScope = this,
         origin = offset,
@@ -154,19 +167,31 @@ fun DrawScope.drawGlassLayers(
     }
 
     // 4. Свет сверху и отражение снизу.
-    if (settings.lightingEnabled) {
+    //
+    // Только в функциональном слое. Блик — это и есть «стеклянность»: яркая
+    // полоса у верхней грани и отполированная кромка. На карточке пары он
+    // создаёт вторую поверхность поверх контента, и человек читает её как
+    // элемент управления, хотя нажимать там нечего. Правило Apple — «не
+    // используй Liquid Glass в контентном слое» — про именно это: материал не
+    // украшение, а разделитель слоёв.
+    if (settings.lightingEnabled && functional) {
         drawSheen(paint, density)
     }
 
     // 5. Глубина: затемнение в нижней части пластины.
-    val depth = if (settings.lightingEnabled) settings.outerGlow / 100f else 0f
+    val depth = if (settings.lightingEnabled && functional) settings.outerGlow / 100f else 0f
     if (depth > 0.01f) {
         drawDepth(depth)
     }
 
     // 6. Кромка.
+    //
+    // Контентный слой тоже получает кромку, но не зеркальную: у карточки нужен
+    // тонкий разделитель от фона, а не отполированный край. Разница в одном
+    // множителе — и карточка перестаёт выглядеть стеклянной плиткой, оставаясь
+    // при этом отдельной поверхностью.
     if (settings.borderWidth > 0 && settings.borderOpacity > 0) {
-        drawGlassBorder(paint, path, highlightTint)
+        drawGlassBorder(paint, path, highlightTint, polished = functional)
     }
 }
 
@@ -268,9 +293,18 @@ private fun DrawScope.drawSheen(paint: GlassPaint, density: Float) {
     }
 
     // Переливы: у Prism радужная вуаль, у остальных — едва заметная.
-    val shimmer = ((settings.shimmer - 30) / 70f).coerceIn(0f, 1f)
-    if (shimmer > 0.01f) {
-        val alpha = shimmer * if (paint.dark) 0.035f else 0.06f
+    //
+    // Только в функциональном слое. У материала нет собственного цвета: он
+    // берёт цвет содержимого под собой. Радужная плёнка поверх карточки пары
+    // — это ровно «свой цвет», причём придуманный, и на светлой схеме она
+    // окрашивала текст в посторонние оттенки. Панель и кнопка плавают над
+    // контентом, там перелив читается как преломление; карточка — сам контент.
+    //
+    // Порог поднят до 55: при прежнем 30 вуаль включалась у половины пресетов,
+    // хотя задумана как особенность одного Prism.
+    val shimmer = ((settings.shimmer - 55) / 45f).coerceIn(0f, 1f)
+    if (shimmer > 0.01f && paint.level.isFunctional) {
+        val alpha = shimmer * if (paint.dark) 0.022f else 0.035f
         drawRect(
             brush = Brush.linearGradient(
                 colors = RAINBOW.map { it.copy(alpha = alpha) },
@@ -307,11 +341,17 @@ private fun DrawScope.drawDepth(strength: Float) {
  * кромка просто исчезает на тёмной стороне, и карточка выглядит обрезанной
  * заливкой. Ширина — 0.8 dp: тоньше линия пропадает на плотных экранах, толще
  * начинает читаться рамкой, а не краем стекла.
+ *
+ * @param polished `true` — зеркальная кромка функционального слоя; `false` —
+ *   ровный разделитель контентного. Второе — не «ослабленный блик», а другой
+ *   приём: у карточки нет отполированного края, потому что ей нечего отражать
+ *   и нечем привлекать палец.
  */
 private fun DrawScope.drawGlassBorder(
     paint: GlassPaint,
     path: Path,
     accent: Color?,
+    polished: Boolean,
 ) {
     val settings = paint.settings
     val light = accent ?: Color(settings.lightColor)
@@ -320,6 +360,20 @@ private fun DrawScope.drawGlassBorder(
     // игнорировалась, и ползунок не давал никакого эффекта.
     val opacity = (settings.borderOpacity / 100f).coerceIn(0f, 1f)
     val rim = (settings.rimLight / 100f).coerceIn(0f, 1f)
+
+    if (!polished) {
+        // Контент: одна ровная линия по всему контуру. Разброс яркости по
+        // направлению света здесь был бы ложью — карточка не ловит свет,
+        // потому что не является поверхностью управления.
+        val hairline = if (paint.dark) 0.07f + 0.05f * opacity else 0.10f + 0.08f * opacity
+        drawPath(
+            path = path,
+            color = light.copy(alpha = hairline.coerceIn(0f, 0.16f)),
+            style = Stroke(width = borderWidthPx(settings)),
+        )
+        return
+    }
+
     val strength = (0.55f + 0.45f * rim) * (0.30f + 0.70f * opacity)
 
     val from = lightCorner(paint, size)

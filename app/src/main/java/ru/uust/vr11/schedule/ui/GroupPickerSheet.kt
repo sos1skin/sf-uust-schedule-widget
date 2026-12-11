@@ -1,5 +1,8 @@
 package ru.uust.vr11.schedule.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,11 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,8 +36,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.uust.vr11.schedule.model.Faculty
@@ -75,6 +89,13 @@ fun GroupPickerSheet(
     val scope = rememberCoroutineScope()
     var facultyExpanded by remember { mutableStateOf(false) }
 
+    // Предел высоты списков считается от экрана, а не задаётся числом: на
+    // компактном телефоне 300 dp списка плюс поле поиска и заголовок уже не
+    // помещались в шторку, и последняя строка уходила под навигационную полосу.
+    // Доля 0,38 оставляет место заголовку, полю поиска и отступу под жестовую
+    // зону.
+    val listCap = (LocalConfiguration.current.screenHeightDp * 0.38f).dp
+
     // Закрываем через animate: шторка должна уехать, а не исчезнуть.
     val close: () -> Unit = {
         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
@@ -87,7 +108,15 @@ fun GroupPickerSheet(
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
         shape = RoundedCornerShape(topStart = CardCorner, topEnd = CardCorner),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        // `imePadding` — не для красоты: при открытой клавиатуре шторка не
+        // сдвигалась, и поле поиска с первыми строками списка оказывались под
+        // ней. Отступ считается от высоты клавиатуры, а не от догадки о ней.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 20.dp),
+        ) {
             SheetHeader(
                 title = "Выбор группы",
                 hint = "Факультет, затем группа",
@@ -100,8 +129,16 @@ fun GroupPickerSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = state.faculties.isNotEmpty()) {
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        enabled = state.faculties.isNotEmpty(),
+                        role = Role.Button,
+                        onClickLabel = if (facultyExpanded) "Свернуть список" else "Развернуть список",
+                    ) {
                         facultyExpanded = !facultyExpanded
+                    }
+                    .semantics {
+                        stateDescription = if (facultyExpanded) "Список раскрыт" else "Список свёрнут"
                     }
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -120,11 +157,22 @@ fun GroupPickerSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // Шеврон поворачивается, когда список раскрыт: направление
+                // подсказывает, что произойдёт по нажатию. Без поворота значок
+                // «вправо» на раскрытом списке означал бы переход, а не
+                // разворачивание.
+                val chevron by animateFloatAsState(
+                    targetValue = if (facultyExpanded) 90f else 0f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
+                    label = "chevron",
+                )
                 AppIcon(
                     icon = AppIcon.CHEVRON_RIGHT,
                     size = 18.dp,
                     tint = TextSecondary,
-                    modifier = Modifier.padding(end = 2.dp),
+                    modifier = Modifier
+                        .padding(end = 2.dp)
+                        .graphicsLayer { rotationZ = chevron },
                 )
             }
 
@@ -151,8 +199,17 @@ fun GroupPickerSheet(
                     Text(
                         text = "Повторить",
                         modifier = Modifier
-                            .clickable(onClick = onRetry)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            // Площадь нажатия — 48 dp по высоте. Подпись с
+                            // отступом 6 dp выходила около 30 dp, и попасть в
+                            // неё после ошибки загрузки было трудно именно
+                            // тогда, когда человек уже раздражён.
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClick = onRetry,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -160,16 +217,29 @@ fun GroupPickerSheet(
             }
 
             if (facultyExpanded) {
-                LazyColumn(modifier = Modifier.fillMaxWidth().height(220.dp)) {
+                // Высота списка — не константа. 220 dp хватало на телефоне с
+                // высоким экраном и обрезало список на низком; при открытой
+                // клавиатуре шторка уезжала под неё. Теперь список занимает
+                // столько, сколько нужно содержимому, но не больше половины
+                // экрана — и прокручивается внутри этого предела.
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = listCap),
+                ) {
                     items(state.faculties, key = { it.id }) { faculty ->
                         val selected = faculty.id == state.selectedFaculty?.id
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    facultyExpanded = false
-                                    onFacultySelected(faculty)
-                                }
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        facultyExpanded = false
+                                        onFacultySelected(faculty)
+                                    },
+                                )
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -219,7 +289,9 @@ fun GroupPickerSheet(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = listCap),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(state.filteredGroups, key = { it.id }) { group ->
@@ -250,7 +322,17 @@ fun GroupPickerSheet(
 @Composable
 private fun GroupRow(group: Group, selected: Boolean, onClick: () -> Unit) {
     GlassCard(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            // Список групп — выбор одного из многих, поэтому роль радиокнопки, а
+            // не кнопки: сервис чтения с экрана сообщает, какая группа выбрана,
+            // вместо «кнопка» на каждой строке.
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) {},
         selected = selected,
         contentPadding = 0.dp,
     ) {

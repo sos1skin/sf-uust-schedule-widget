@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import ru.uust.vr11.schedule.model.glass.GlassLevel
 import ru.uust.vr11.schedule.ui.theme.AppGlassTheme
 import ru.uust.vr11.schedule.ui.theme.CardCorner
@@ -51,6 +53,8 @@ import ru.uust.vr11.schedule.ui.theme.LocalGlassBackdrop
 import ru.uust.vr11.schedule.ui.theme.TextPrimary
 import ru.uust.vr11.schedule.ui.theme.TextSecondary
 import ru.uust.vr11.schedule.ui.theme.glass
+import ru.uust.vr11.schedule.ui.theme.readableMuted
+import ru.uust.vr11.schedule.ui.theme.readableOn
 import ru.uust.vr11.schedule.ui.theme.rememberBackdropOffset
 import ru.uust.vr11.schedule.ui.theme.trackBackdrop
 
@@ -207,8 +211,8 @@ fun GlassButton(
     primary: Boolean = false,
     enabled: Boolean = true,
     shape: Shape? = null,
-    horizontalPadding: Dp = 16.dp,
-    verticalPadding: Dp = 8.dp,
+    horizontalPadding: Dp = 20.dp,
+    verticalPadding: Dp = 12.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
     val glass = AppGlassTheme.current
@@ -217,7 +221,9 @@ fun GlassButton(
         if (primary) {
             Button(
                 onClick = onClick,
-                modifier = modifier,
+                // Высота — не меньше 48 dp и в Material 3: кнопка, которую
+                // нельзя уверенно нажать, одинаково плоха в обеих темах.
+                modifier = modifier.heightIn(min = 48.dp),
                 enabled = enabled,
                 shape = shape ?: RoundedCornerShape(12.dp),
                 content = content,
@@ -225,7 +231,7 @@ fun GlassButton(
         } else {
             TextButton(
                 onClick = onClick,
-                modifier = modifier,
+                modifier = modifier.heightIn(min = 48.dp),
                 enabled = enabled,
                 content = content,
             )
@@ -261,8 +267,9 @@ fun GlassButton(
     // `LocalContentColor` остаётся чёрным (фон приложения прозрачный, и
     // `contentColorFor` не находит цвета), из-за чего обычная кнопка рисовала
     // почти чёрный текст на тёмном стекле — «Сбросить оформление» выглядела
-    // выключенной. Акцентная кнопка держит светлую подпись: её тело плотное.
-    val labelColor = if (primary) Color.White else glassContentColor()
+    // выключенной. Акцентная кнопка держит контрастную подпись: она считается
+    // от цвета заливки, потому что акцент задаёт пользователь.
+    val labelColor = if (primary) glassOnAccent() else glassContentColor()
 
     CompositionLocalProvider(LocalContentColor provides labelColor) {
         Row(
@@ -282,6 +289,10 @@ fun GlassButton(
                     indication = null,
                     onClick = onClick,
                 )
+                // Минимум 48 dp по высоте: с прежними отступами кнопка выходила
+                // 38 dp — ниже порога, после которого промах пальцем перестаёт
+                // быть случайностью.
+                .heightIn(min = 48.dp)
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -318,7 +329,15 @@ fun GlassDialog(
         return
     }
 
-    Dialog(onDismissRequest = onDismissRequest) {
+    // `usePlatformDefaultWidth = false` — не украшение. По умолчанию `Dialog`
+    // ограничивает окно шириной платформы (~320 dp), и слой затемнения внутри
+    // него обрезался по этой ширине: экран темнел узкой полосой по центру, а по
+    // краям оставался прежний интерфейс. Собственный фон окна при этом
+    // отключён, поэтому затемнять нужно весь экран, а не окно.
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         val backdrop = LocalGlassBackdrop.current
         val offset = rememberBackdropOffset()
         val shape = RoundedCornerShape(glass.cornerFor(GlassLevel.DIALOG))
@@ -327,7 +346,7 @@ fun GlassDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.46f))
+                .background(Color.Black.copy(alpha = DialogScrimAlpha))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -367,37 +386,64 @@ fun GlassDialog(
 }
 
 /**
+ * Плотность затемнения под диалогом.
+ *
+ * 0,46 мало: диалог открывается поверх карточек, и просвечивающие заголовки пар
+ * спорили с текстом окна. Значение держит разницу между «фоном» и «окном»
+ * заметной, не превращая экран в чёрный прямоугольник.
+ */
+private const val DialogScrimAlpha = 0.60f
+
+/**
  * Основной цвет текста на стекле.
  *
- * Чистый белый: на полупрозрачной подложке он даёт максимальный контраст и
- * совпадает с цветом заголовков в остальном интерфейсе. Оттенок `#F5F5F7`,
- * который был здесь раньше, на стекле выглядел бледнее системного текста.
- */
-private val GlassTextLight = TextPrimary
-
-/**
- * Второстепенный цвет текста на стекле: тот же светло-серый, что и в остальном
- * интерфейсе, чтобы подписи не отличались по тону между экранами.
- */
-private val GlassTextMuted = TextSecondary
-
-/**
- * Цвет основного текста для стекла: учитывает светлую и тёмную схему.
- *
- * В светлой схеме стекло лежит на светлом фоне, и белый текст на нём был бы
- * невидим — там берётся тёмный оттенок с тем же уровнем контраста.
+ * Берётся из схемы, а не из литерала: стекло бывает и светлым. Раньше здесь
+ * стояла константа белого, и в светлой схеме подпись на стеклянной карточке
+ * давала 1,07:1 — то есть не читалась совсем.
  */
 @Composable
-internal fun glassContentColor(): Color {
-    val glass = AppGlassTheme.current ?: return MaterialTheme.colorScheme.onSurface
-    return if (glass.dark) GlassTextLight else Color(0xFF11151C)
+private fun glassTextColor(): Color = MaterialTheme.colorScheme.onSurface
+
+/**
+ * Второстепенный цвет текста на стекле.
+ *
+ * Не константа с прозрачностью: раньше он выводился как «тот же серый, но 85 %»,
+ * а на стеклянной подложке `#26303F` это давало 4,0:1 — ниже порога. Здесь цвет
+ * сначала смешивается с фактическим фоном до 4,5:1, и только потом используется.
+ * Умножать его ещё раз через `alpha` в местах вызова больше не нужно.
+ */
+@Composable
+private fun glassMutedColor(): Color {
+    // Основа — тот же цвет схемы, что и у остального второстепенного текста.
+    // Дальше он смешивается с фоном до 4,5:1 на случай, если стекло затемнило
+    // подложку сильнее, чем предполагает схема.
+    val base = MaterialTheme.colorScheme.onSurfaceVariant
+    val surface = MaterialTheme.colorScheme.surface
+    return readableMuted(base, surface)
 }
 
-/** Цвет второстепенного текста для стекла. */
+/**
+ * Цвет основного текста для стекла.
+ *
+ * Раньше здесь стояла развилка «белый или `#11151C`» по признаку тёмной схемы.
+ * Развилки больше нет: цвет приходит из схемы, а схема уже построена под
+ * светлую или тёмную тему. Дублировать это решение здесь значило бы завести
+ * второй источник правды, который разойдётся с первым.
+ */
 @Composable
-internal fun glassMutedColor(): Color {
-    val glass = AppGlassTheme.current ?: return MaterialTheme.colorScheme.onSurfaceVariant
-    return if (glass.dark) GlassTextMuted else Color(0xFF5A5A61)
+internal fun glassContentColor(): Color = MaterialTheme.colorScheme.onSurface
+
+/**
+ * Подпись для акцентной заливки.
+ *
+ * Цвет кнопки приходит из схемы, а схема выводится из оттенка, который выбрал
+ * пользователь. Поэтому подпись считается от фактической заливки, а не берётся
+ * белой: на светлом акценте (жёлтый, зелёный) белый давал 2,2:1.
+ */
+@Composable
+internal fun glassOnAccent(): Color {
+    val accent = MaterialTheme.colorScheme.primary
+    return readableOn(accent)
 }
 
 /**
