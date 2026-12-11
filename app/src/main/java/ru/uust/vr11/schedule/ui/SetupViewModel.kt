@@ -29,6 +29,7 @@ import ru.uust.vr11.schedule.model.theme.AppThemeMode
 import ru.uust.vr11.schedule.model.theme.ThemeSettings
 import ru.uust.vr11.schedule.widget.ScheduleUpdateWorker
 import ru.uust.vr11.schedule.widget.WidgetUpdater
+import java.time.LocalDate
 
 /** Состояние экрана настройки. */
 data class SetupUiState(
@@ -77,6 +78,8 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
      */
     private var applyJob: Job? = null
 
+    /** Недели, которые уже загружаются: повторный жест не должен дублировать запрос. */
+    private val loadingWeeks = mutableSetOf<Int>()
     /**
      * Область для записи изменений.
      *
@@ -232,6 +235,36 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             WidgetUpdater.updateScheduleWidget(getApplication())
+        }
+    }
+
+    /**
+     * Догружает неделю [offset] — при свайпе за пределы загруженного.
+     *
+     * Тихо: без индикатора загрузки и без сообщений. Жест не должен превращаться
+     * в ожидание сети — если неделя уже в кэше, загрузка не нужна вовсе, а если
+     * сеть не ответила, экран просто остаётся на месте. Индикатор поверх списка
+     * здесь был бы хуже: он мигал бы на каждый переход между неделями.
+     *
+     * Повторный запрос той же недели не запускается: предзагрузка соседних
+     * недель и сам жест могут попросить одну и ту же — нужен один ответ.
+     *
+     * @param offset смещение недели от текущей: `1` — следующая, `-1` — прошлая
+     */
+    fun loadWeek(offset: Int) {
+        if (_state.value.schedule?.hasWeek(offset) == true) return
+        // Все вызовы приходят с главного потока: `viewModelScope` запускает
+        // корутину сразу, а `mutableSetOf` не потокобезопасен.
+        if (!loadingWeeks.add(offset)) return
+
+        viewModelScope.launch {
+            try {
+                val data = repository.loadWeek(offset) ?: return@launch
+                _state.update { it.copy(schedule = data) }
+                WidgetUpdater.updateScheduleWidget(getApplication())
+            } finally {
+                loadingWeeks.remove(offset)
+            }
         }
     }
 

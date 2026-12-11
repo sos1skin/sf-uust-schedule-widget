@@ -6,6 +6,7 @@ import org.json.JSONObject
 import ru.uust.vr11.schedule.model.DaySchedule
 import ru.uust.vr11.schedule.model.Lesson
 import ru.uust.vr11.schedule.model.ScheduleData
+import ru.uust.vr11.schedule.model.WeekOffset
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -39,35 +40,72 @@ class ScheduleCache(context: Context) {
         put("updatedAt", data.updatedAt)
         put("groupId", data.groupId)
         put("groupName", data.groupName)
-        put("days", JSONArray().apply {
-            data.days.forEach { day ->
+        // Недели пишутся с ключом-смещением: иначе после перезапуска нельзя
+        // было бы отличить «эта неделя скачана и пустая» от «ещё не скачана», и
+        // листание снова начинало бы качать уже имеющееся.
+        put("weeks", JSONObject().apply {
+            data.weeks.forEach { (offset, days) ->
+                put(offset.toString(), JSONArray().apply {
+                    days.forEach { day -> put(dayToJson(day)) }
+                })
+            }
+        })
+    }
+
+    private fun dayToJson(day: DaySchedule): JSONObject = JSONObject().apply {
+        put("date", day.date.toString())
+        put("weekdayTitle", day.weekdayTitle)
+        put("lessons", JSONArray().apply {
+            day.lessons.forEach { lesson ->
                 put(JSONObject().apply {
-                    put("date", day.date.toString())
-                    put("weekdayTitle", day.weekdayTitle)
-                    put("lessons", JSONArray().apply {
-                        day.lessons.forEach { lesson ->
-                            put(JSONObject().apply {
-                                put("number", lesson.number)
-                                put("type", lesson.type)
-                                put("cabinet", lesson.cabinet)
-                                put("time", lesson.time)
-                                put("subject", lesson.subject)
-                                put("teacher", lesson.teacher)
-                                put("start", lesson.start.toString())
-                                put("end", lesson.end.toString())
-                            })
-                        }
-                    })
+                    put("number", lesson.number)
+                    put("type", lesson.type)
+                    put("cabinet", lesson.cabinet)
+                    put("time", lesson.time)
+                    put("subject", lesson.subject)
+                    put("teacher", lesson.teacher)
+                    put("start", lesson.start.toString())
+                    put("end", lesson.end.toString())
                 })
             }
         })
     }
 
     private fun fromJson(json: JSONObject): ScheduleData {
-        val daysJson = json.optJSONArray("days") ?: JSONArray()
-        val days = buildList {
-            for (i in 0 until daysJson.length()) {
-                val dayJson = daysJson.getJSONObject(i)
+        // Новый формат. Старый кэш ("days" без "weeks") читается ниже и
+        // раскладывается по неделям: иначе после обновления приложения
+        // расписание пропало бы до первого запроса в сеть.
+        val weeksJson = json.optJSONObject("weeks")
+        val weeks: Map<Int, List<DaySchedule>> = if (weeksJson != null) {
+            buildMap {
+                weeksJson.keys().forEach { key ->
+                    val offset = key.toIntOrNull() ?: return@forEach
+                    put(offset, daysFrom(weeksJson.optJSONArray(key)))
+                }
+            }
+        } else {
+            val legacy = daysFrom(json.optJSONArray("days"))
+            if (legacy.isEmpty()) {
+                emptyMap()
+            } else {
+                val reference = WeekOffset.current()
+                legacy.groupBy { WeekOffset.of(it.date, reference) }
+            }
+        }
+
+        return ScheduleData(
+            updatedAt = json.optLong("updatedAt"),
+            weeks = weeks,
+            groupId = json.optInt("groupId"),
+            groupName = json.optString("groupName"),
+        )
+    }
+
+    private fun daysFrom(array: JSONArray?): List<DaySchedule> {
+        if (array == null) return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val dayJson = array.getJSONObject(i)
                 val lessonsJson = dayJson.optJSONArray("lessons") ?: JSONArray()
                 val lessons = buildList {
                     for (j in 0 until lessonsJson.length()) {
@@ -99,12 +137,6 @@ class ScheduleCache(context: Context) {
                 )
             }
         }
-        return ScheduleData(
-            updatedAt = json.optLong("updatedAt"),
-            days = days,
-            groupId = json.optInt("groupId"),
-            groupName = json.optString("groupName"),
-        )
     }
 
     private companion object {

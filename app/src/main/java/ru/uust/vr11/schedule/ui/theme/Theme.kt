@@ -52,6 +52,13 @@ private val LightColors = lightColorScheme(
     onSurface = Color(0xFF111114),
     surfaceVariant = Color(0xFFEFEFF2),
     onSurfaceVariant = Color(0xFF5A5A61),
+    // Приподнятые поверхности задаются явно: у `lightColorScheme` по умолчанию
+    // они сиреневые из базовой палитры Material, и на нейтральном фоне
+    // выглядели посторонними. Навбар и невыбранный день берут именно их.
+    surfaceContainer = Color(0xFFEFEFF2),
+    surfaceContainerHigh = Color(0xFFF4F4F7),
+    surfaceContainerHighest = Color(0xFFF4F4F7),
+    outlineVariant = Color(0xFFC9CFDA),
 )
 
 /**
@@ -67,16 +74,16 @@ private val DarkColors = darkColorScheme(
     primaryContainer = Color(0xFF00468C),
     onPrimaryContainer = Color(0xFFD7E4FF),
     background = OledBlack,
-    onBackground = TextPrimary,
+    onBackground = LabelWhite,
     surface = OledBlack,
-    onSurface = TextPrimary,
-    surfaceVariant = CardGraphite,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainer = CardGraphite,
-    surfaceContainerHigh = NavBarGraphite,
-    surfaceContainerHighest = NavBarGraphite,
-    outline = TextSecondary,
-    outlineVariant = DividerLight,
+    onSurface = LabelWhite,
+    surfaceVariant = GraphiteCard,
+    onSurfaceVariant = LabelGrey,
+    surfaceContainer = GraphiteCard,
+    surfaceContainerHigh = GraphiteRaised,
+    surfaceContainerHighest = GraphiteRaised,
+    outline = LabelGrey,
+    outlineVariant = HairlineOnDark,
 )
 
 /**
@@ -116,16 +123,16 @@ fun ScheduleTheme(
  */
 private fun ColorScheme.oledDark(): ColorScheme = copy(
     background = OledBlack,
-    onBackground = TextPrimary,
+    onBackground = LabelWhite,
     surface = OledBlack,
-    onSurface = TextPrimary,
-    surfaceVariant = CardGraphite,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainer = CardGraphite,
-    surfaceContainerHigh = NavBarGraphite,
-    surfaceContainerHighest = NavBarGraphite,
-    outlineVariant = DividerLight,
-    inverseSurface = TextPrimary,
+    onSurface = LabelWhite,
+    surfaceVariant = GraphiteCard,
+    onSurfaceVariant = LabelGrey,
+    surfaceContainer = GraphiteCard,
+    surfaceContainerHigh = GraphiteRaised,
+    surfaceContainerHighest = GraphiteRaised,
+    outlineVariant = HairlineOnDark,
+    inverseSurface = LabelWhite,
     inverseOnSurface = OledBlack,
 )
 
@@ -186,6 +193,11 @@ object AppGlassTheme {
  * схемой. Liquid Glass добавляет поверх собственные цвета и контекст фона, а
  * экраны остаются общими — переключение темы не требует правок на каждом.
  *
+ * Системная настройка «убрать анимации» применяется здесь, один раз на всё
+ * дерево: она гасит и переходы вкладок, и пружины чипов, и нажатия кнопок.
+ * Раздавать её по компонентам пришлось бы в каждом, и рано или поздно где-то
+ * забыли бы.
+ *
  * @param theme настройки оформления из DataStore
  * @param darkTheme тёмная схема; по умолчанию системная
  */
@@ -193,40 +205,48 @@ object AppGlassTheme {
 fun AppTheme(
     theme: ThemeSettings,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    paintBackdrop: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    when (theme.mode) {
-        AppThemeMode.MATERIAL3 -> {
-            ScheduleTheme(darkTheme = darkTheme) {
-                CompositionLocalProvider(LocalGlassTheme provides null) {
-                    content()
+    val motion = rememberMotionPreference()
+
+    CompositionLocalProvider(LocalMotionPreference provides motion) {
+        when (theme.mode) {
+            AppThemeMode.MATERIAL3 -> {
+                ScheduleTheme(darkTheme = darkTheme) {
+                    CompositionLocalProvider(LocalGlassTheme provides null) {
+                        content()
+                    }
                 }
             }
-        }
 
-        AppThemeMode.LIQUID_GLASS -> {
-            val settings = theme.glass
-            val backdrop = backdropColorsFor(settings, darkTheme)
-            val density = LocalDensity.current
-            val blurPx = with(density) {
-                settings.blurRadiusFor(GlassLevel.PANEL).dp.toPx()
-            }
+            AppThemeMode.LIQUID_GLASS -> {
+                val settings = theme.glass
+                val backdrop = backdropColorsFor(settings, darkTheme)
+                val density = LocalDensity.current
+                val blurPx = with(density) {
+                    settings.blurRadiusFor(GlassLevel.PANEL).dp.toPx()
+                }
 
             val glass = GlassTheme(
                 settings = settings,
                 dark = darkTheme,
                 backdrop = backdrop,
                 blurRadiusPx = blurPx,
-                animations = settings.animations,
+                // Движение включается только если его не выключили ни в
+                // приложении, ни в системе.
+                animations = settings.animations && !motion.reduceMotion,
             )
 
-            MaterialTheme(colorScheme = glassScheme(settings, darkTheme)) {
-                CompositionLocalProvider(LocalGlassTheme provides glass) {
-                    GlassBackdropHost(
-                        colors = backdrop,
-                        blurRadiusPx = blurPx,
-                    ) {
-                        content()
+                MaterialTheme(colorScheme = glassScheme(settings, darkTheme)) {
+                    CompositionLocalProvider(LocalGlassTheme provides glass) {
+                        GlassBackdropHost(
+                            colors = backdrop,
+                            blurRadiusPx = blurPx,
+                            paintBackdrop = paintBackdrop,
+                        ) {
+                            content()
+                        }
                     }
                 }
             }
@@ -245,12 +265,14 @@ fun AppTheme(
  * @param settings параметры стекла
  * @param dark какая схема показывается
  * @param forceGlass `true` — стекло, `false` — Material 3
+ * @param paintBackdrop `false` — не заливать фон под содержимым
  */
 @Composable
 fun PreviewTheme(
     settings: GlassSettings,
     dark: Boolean,
     forceGlass: Boolean = true,
+    paintBackdrop: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     AppTheme(
@@ -259,6 +281,7 @@ fun PreviewTheme(
             glass = settings,
         ),
         darkTheme = dark,
+        paintBackdrop = paintBackdrop,
         content = content,
     )
 }
@@ -271,40 +294,52 @@ fun PreviewTheme(
  * выглядит пластиком), поэтому для акцента насыщенность поднимается
  * принудительно: иначе бледно-голубой оттенок давал на тёмной схеме серый
  * баннер и серую выделенную карточку вместо цветного акцента.
+ *
+ * Подписи на акцентных заливках подбираются по яркости фона, а не задаются
+ * константой. Оттенок выбирает пользователь, и «светлый текст на подложке»
+ * верно только для половины палитры: на жёлтом, зелёном и бирюзовом акценте
+ * светлая подпись давала 2,7–3,3:1 вместо требуемых 4,5:1.
  */
 private fun glassScheme(settings: GlassSettings, dark: Boolean): ColorScheme {
     val tint = Color(settings.tint)
     // Насыщенность поднимается принудительно: оттенки стекла намеренно бледные,
-    // и в роли акцента тот же цвет превращался в серый баннер.
-    val accent = vivid(tint, dark = dark)
+    // и в роли акцента тот же цвет превращался в серый баннер. В светлой схеме
+    // акцент обязан читаться как текст, поэтому яркость там ещё и ограничена.
+    val accent = vivid(tint, dark = dark, asText = !dark, value = if (dark) 0.95f else 0.72f)
     // Подложка баннера — тот же тон, но глубокий и насыщенный. Просто затемнить
     // акцент нельзя: на чёрном фоне он давал стальную плиту вместо цвета,
     // поэтому насыщенность задаётся отдельно, а не выводится из яркости.
     val container = if (dark) deepAccent(tint) else lighten(accent, 0.60f)
+    // Подписи не «белые по умолчанию», а посчитанные от каждого фона.
+    val onAccent = readableOn(accent)
+    val onContainer = readableOn(container)
 
     return if (dark) {
         darkColorScheme(
             primary = accent,
-            onPrimary = Color(0xFF04121F),
+            onPrimary = onAccent,
             // Баннер и выделенная карточка лежат на чёрном фоне: подложка
-            // плотная и цветная, текст на ней — почти белый.
+            // плотная и цветная, текст на ней — контрастный к ней.
             primaryContainer = container,
-            onPrimaryContainer = Color(0xFFEAF1FF),
+            onPrimaryContainer = onContainer,
             secondary = accent,
-            onSecondary = Color(0xFF04121F),
-            secondaryContainer = CardGraphite,
-            onSecondaryContainer = TextPrimary,
+            onSecondary = onAccent,
+            secondaryContainer = GraphiteCard,
+            onSecondaryContainer = LabelWhite,
             tertiary = Color(0xFFB8C7DC),
             // Стекло лежит на чёрном фоне: серый фон под ним читался бы как
             // второй слой и ломал ощущение прозрачности.
             surface = OledBlack,
-            onSurface = TextPrimary,
-            surfaceVariant = CardGraphite,
-            onSurfaceVariant = TextSecondary,
-            outline = TextSecondary,
-            outlineVariant = DividerLight,
+            onSurface = LabelWhite,
+            surfaceVariant = GraphiteCard,
+            onSurfaceVariant = LabelGrey,
+            surfaceContainer = GraphiteCard,
+            surfaceContainerHigh = GraphiteRaised,
+            surfaceContainerHighest = GraphiteRaised,
+            outline = LabelGrey,
+            outlineVariant = HairlineOnDark,
             background = OledBlack,
-            onBackground = TextPrimary,
+            onBackground = LabelWhite,
             error = Color(0xFFF2B8B5),
             onError = Color(0xFF601410),
             errorContainer = Color(0xFF8C1D18),
@@ -313,11 +348,11 @@ private fun glassScheme(settings: GlassSettings, dark: Boolean): ColorScheme {
     } else {
         lightColorScheme(
             primary = accent,
-            onPrimary = Color.White,
+            onPrimary = onAccent,
             primaryContainer = lighten(accent, 0.60f),
-            onPrimaryContainer = Color(0xFF0A1B2E),
+            onPrimaryContainer = readableOn(lighten(accent, 0.60f)),
             secondary = darken(accent, 0.15f),
-            onSecondary = Color.White,
+            onSecondary = readableOn(darken(accent, 0.15f)),
             secondaryContainer = Color(0xFFDCE3F0),
             onSecondaryContainer = Color(0xFF1A1C1E),
             tertiary = Color(0xFF4F6C8F),
@@ -325,6 +360,12 @@ private fun glassScheme(settings: GlassSettings, dark: Boolean): ColorScheme {
             onSurface = Color(0xFF11151C),
             surfaceVariant = Color(0xFFE3E9F4),
             onSurfaceVariant = Color(0xFF5A5A61),
+            // Поверхности приподнятого слоя задаются явно: значения по умолчанию
+            // у `lightColorScheme` — сиреневые из базовой темы Material, и на
+            // голубом фоне они читались чужими пятнами.
+            surfaceContainer = Color(0xFFE9EFFA),
+            surfaceContainerHigh = Color(0xFFF4F7FD),
+            surfaceContainerHighest = Color(0xFFF4F7FD),
             outline = Color(0xFF74777F),
             outlineVariant = Color(0xFFC9CFDA),
             background = Color(0xFFEEF3FC),
@@ -337,6 +378,96 @@ private fun glassScheme(settings: GlassSettings, dark: Boolean): ColorScheme {
     }
 }
 
+/** Светлая подпись для тёмных заливок. Не чистый белый: на цвете он «звенит». */
+private val LabelLight = Color(0xFFF2F6FF)
+
+/** Тёмная подпись для светлых заливок: тот же тон, что и основной текст. */
+private val LabelDark = Color(0xFF0A1422)
+
+/**
+ * Подпись, читаемая на произвольной заливке.
+ *
+ * Выбирается из двух полярных тонов по фактическому контрасту, поэтому правило
+ * работает на любом оттенке, который выберет пользователь, а не только на
+ * синем. Порог 4,5:1 — нижняя граница WCAG AA для обычного текста.
+ */
+internal fun readableOn(background: Color): Color {
+    val light = contrastRatio(LabelLight, background)
+    val dark = contrastRatio(LabelDark, background)
+    return if (light >= dark) LabelLight else LabelDark
+}
+
+/** Относительная яркость по WCAG. */
+private fun luminanceOf(color: Color): Float {
+    fun channel(c: Float): Float =
+        if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).let { it * it * it * it }
+
+    return 0.2126f * channel(color.red) +
+        0.7152f * channel(color.green) +
+        0.0722f * channel(color.blue)
+}
+
+/** Контраст двух цветов по WCAG: от 1:1 до 21:1. */
+internal fun contrastRatio(a: Color, b: Color): Float {
+    val la = luminanceOf(a)
+    val lb = luminanceOf(b)
+    val hi = maxOf(la, lb)
+    val lo = minOf(la, lb)
+    return (hi + 0.05f) / (lo + 0.05f)
+}
+
+/**
+ * Приглушённый текст, который всё ещё читается на заданном фоне.
+ *
+ * Приглушение делается не альфой, а подмешиванием: у альфы есть побочный
+ * эффект — цвет начинает зависеть от того, что под ним окажется. На стекле под
+ * подписью может быть и чёрный фон приложения, и светлое пятно акцента, и один
+ * и тот же «серый на 85 %» даёт то 4,9:1, то 4,0:1.
+ *
+ * Функция только повышает контраст и никогда не понижает его: если исходный
+ * цвет уже проходит порог, он возвращается без изменений. Иначе цвет подмешивается
+ * к полярной подписи ровно настолько, чтобы дойти до 4,5:1 — то есть подпись
+ * остаётся настолько тихой, насколько это возможно без потери читаемости.
+ *
+ * @param base желаемый цвет подписи
+ * @param surface фактический фон под подписью
+ */
+internal fun readableMuted(base: Color, surface: Color): Color {
+    if (contrastRatio(base, surface) >= 4.5f) return base
+
+    val anchor = readableOn(surface)
+    // Шаг 0,02: цвет меняется плавно, без заметных ступенек между соседними
+    // значениями ползунка прозрачности.
+    var fraction = 0f
+    while (fraction < 1f) {
+        fraction += 0.02f
+        val candidate = lerp(base, anchor, fraction)
+        if (contrastRatio(candidate, surface) >= 4.5f) return candidate
+    }
+    return anchor
+}
+
+/** Линейное смешение двух цветов: `fraction = 0` — [from], `1` — [to]. */
+private fun lerp(from: Color, to: Color, fraction: Float): Color = Color(
+    red = from.red + (to.red - from.red) * fraction,
+    green = from.green + (to.green - from.green) * fraction,
+    blue = from.blue + (to.blue - from.blue) * fraction,
+    alpha = from.alpha,
+)
+
+/**
+ * Подпись, читаемая на заданной заливке, без потери её «служебности».
+ *
+ * [readableOn] отдаёт полярный тон; здесь он ещё и приглушается — но только до
+ * той границы, где контраст остаётся 4,5:1. Смешивание идёт с фоном, а не
+ * альфой: полупрозрачная подпись на стекле меняет контраст от кадра к кадру,
+ * потому что под ней оказывается то чёрный фон, то пятно акцента.
+ */
+internal fun readableMutedOn(background: Color): Color {
+    val base = readableOn(background)
+    return readableMuted(base, background)
+}
+
 /**
  * Приводит оттенок стекла к пригодному для акцента виду.
  *
@@ -345,14 +476,48 @@ private fun glassScheme(settings: GlassSettings, dark: Boolean): ColorScheme {
  * задаётся здесь заново — тон (hue) при этом сохраняется, и акцент остаётся в
  * гамме выбранного материала.
  *
+ * Яркость подбирается не «на глаз», а по назначению цвета. В тёмной схеме
+ * акцент почти всегда лежит под подписью — он обязан её удержать. В светлой он
+ * чаще сам работает как текст (ссылки, выбранный пункт, чип), и жёлтый акцент
+ * на светлой карточке даёт 1,7:1: такой цвет есть в палитре, но текстом он быть
+ * не может. Поэтому в светлой схеме яркость опускается до тех пор, пока акцент
+ * не станет читаемым **на самой тёмной из светлых поверхностей**.
+ *
  * @param dark тёмная схема: акцент должен быть ярким, а не глубоким
- * @param value яркость результата
+ * @param asText светлая схема: акцент будет использован как текст
+ * @param value желаемая яркость; может быть понижена ради контраста
  */
-private fun vivid(color: Color, dark: Boolean, value: Float = if (dark) 0.95f else 0.72f): Color {
+private fun vivid(
+    color: Color,
+    dark: Boolean,
+    asText: Boolean = false,
+    value: Float = if (dark) 0.95f else 0.72f,
+): Color {
     val hue = hueOf(color) ?: return if (dark) Color(0xFFA9C7FF) else Color(0xFF1F6FEB)
     val saturation = if (dark) 0.52f else 0.68f
-    return Color.hsv(hue, saturation, value.coerceIn(0f, 1f))
+
+    if (dark) {
+        // Тёмная схема: акцент — заливка, подпись подбирается по readableOn. Достаточно
+        // удержать вменяемую яркость, чтобы подпись вообще нашлась.
+        return Color.hsv(hue, saturation, value.coerceIn(0f, 1f))
+    }
+
+    if (!asText) return Color.hsv(hue, saturation, value.coerceIn(0f, 1f))
+
+    // Светлая схема, акцент как текст: опускаем яркость до 4,5:1 на самой
+    // тёмной светлой поверхности. Шаг 0,02 — чтобы цвет не «прыгал» между
+    // соседними оттенками при перетаскивании ползунка.
+    var v = value.coerceIn(0f, 1f)
+    while (v > 0.10f) {
+        val candidate = Color.hsv(hue, saturation, v)
+        if (contrastRatio(candidate, LightSurfaceFloor) >= 4.5f) return candidate
+        v -= 0.02f
+    }
+    return Color.hsv(hue, saturation, 0.10f)
 }
+
+/** Самая тёмная из светлых поверхностей: по ней проверяется акцент-текст. */
+private val LightSurfaceFloor = Color(0xFFE3E9F4)
 
 /**
  * Глубокий оттенок для подложек: баннер, выделенная карточка.
@@ -360,10 +525,29 @@ private fun vivid(color: Color, dark: Boolean, value: Float = if (dark) 0.95f el
  * Затемнённый яркий акцент на чёрном фоне не даёт цвета — получается стальная
  * плита. Поэтому здесь высокая насыщенность и низкая яркость: тон остаётся
  * узнаваемым, а подложка — цветной, а не серой.
+ *
+ * Яркость ограничена сверху так, чтобы на подложке удержалась подпись.
+ * Оттенок выбирает пользователь, и «тёмно-синий с белым текстом» — верно только
+ * для половины палитры: на жёлтом (#99991F) белая подпись даёт 2,7:1, на
+ * зелёном — 3,3:1. Предел считается один раз на тон, при разборе настроек, и
+ * поэтому не стоит ничего в кадре.
  */
 private fun deepAccent(color: Color): Color {
     val hue = hueOf(color) ?: return Color(0xFF1B3F73)
-    return Color.hsv(hue, 0.80f, 0.60f)
+
+    var v = 0.60f
+    while (v > 0.25f) {
+        val candidate = Color.hsv(hue, 0.80f, v)
+        if (maxOf(
+                contrastRatio(LabelLight, candidate),
+                contrastRatio(LabelDark, candidate),
+            ) >= 4.5f
+        ) {
+            return candidate
+        }
+        v -= 0.02f
+    }
+    return Color.hsv(hue, 0.80f, 0.25f)
 }
 
 /** Тон цвета в градусах или `null`, если цвет серый и тона у него нет. */

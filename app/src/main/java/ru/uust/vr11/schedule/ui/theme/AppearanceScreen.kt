@@ -5,18 +5,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,11 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.uust.vr11.schedule.model.glass.GlassMaterial
@@ -45,6 +51,9 @@ import ru.uust.vr11.schedule.model.glass.GlassSettings
 import ru.uust.vr11.schedule.model.glass.LightDirection
 import ru.uust.vr11.schedule.model.theme.AppThemeMode
 import ru.uust.vr11.schedule.model.theme.ThemeSettings
+import ru.uust.vr11.schedule.model.ScheduleData
+import ru.uust.vr11.schedule.model.WidgetSettings
+import ru.uust.vr11.schedule.model.WidgetTheme
 import ru.uust.vr11.schedule.ui.CircleIconButton
 import ru.uust.vr11.schedule.ui.ScreenHeader
 import ru.uust.vr11.schedule.ui.SettingsDivider
@@ -55,6 +64,7 @@ import ru.uust.vr11.schedule.ui.glass.GlassButton
 import ru.uust.vr11.schedule.ui.glass.GlassCard
 import ru.uust.vr11.schedule.ui.glass.GlassDialog
 import ru.uust.vr11.schedule.ui.glass.GlassText
+import ru.uust.vr11.schedule.ui.widget.WidgetSchedulePreview
 
 /**
  * Экран «Оформление».
@@ -86,6 +96,8 @@ import ru.uust.vr11.schedule.ui.glass.GlassText
 @Composable
 fun AppearanceScreen(
     theme: ThemeSettings,
+    widgetSettings: WidgetSettings,
+    schedule: ScheduleData?,
     onModeChange: (AppThemeMode) -> Unit,
     onGlassChange: ((GlassSettings) -> GlassSettings) -> Unit,
     onApplyMaterial: (GlassMaterial) -> Unit,
@@ -150,6 +162,7 @@ fun AppearanceScreen(
             action = {
                 CircleIconButton(
                     icon = AppIcon.REFRESH,
+                    contentDescription = "Сбросить оформление",
                     onClick = {
                         haptics.click()
                         resetFromList = false
@@ -195,7 +208,7 @@ fun AppearanceScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Предпросмотр материала",
+                    text = "Виджет на рабочем столе",
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -204,24 +217,59 @@ fun AppearanceScreen(
                 ChoiceChip(
                     title = if (previewDark) "Тёмная" else "Светлая",
                     selected = false,
+                    role = Role.Switch,
                     onClick = { previewDark = !previewDark },
+                    modifier = Modifier.semantics {
+                        // Подпись на чипе — это текущее состояние, а не действие.
+                        // Сервис чтения с экрана читал «Тёмная, кнопка» и было
+                        // непонятно, что нажатие переключит. Здесь состояние
+                        // называется прямо, а роль переключателя добавляет
+                        // «двойное нажатие, чтобы переключить».
+                        contentDescription = "Схема предпросмотра виджета"
+                        stateDescription = if (previewDark) "Тёмная" else "Светлая"
+                    },
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Контрастная подложка: на чёрном фоне полупрозрачное стекло
-            // без неё не к чему было бы приложить.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(CardCorner))
-                    .background(PreviewBackdrop),
+            // Превью — сам виджет, а не образец материала.
+            //
+            // Раньше здесь лежала плитка из карточек расписания: она показывала
+            // прозрачность и кромку, но не показывала главного результата
+            // настройки. Человек крутил ползунок стекла и не видел, как это
+            // отразится на виджете — а виджет лежит на обоях, где контраст
+            // зависит от картинки под ним. Теперь превью собирается теми же
+            // `buildWidgetState` и `widgetPaletteForPreview`, что и настоящий
+            // виджет на Glance, поэтому разойтись с рабочим столом не может.
+            //
+            // Своей подложки у превью больше нет: [WidgetSchedulePreview] сам
+            // кладёт пятно света под виджет и делает это по текущей схеме. Вторая
+            // рамка вокруг него давала «коробку в коробке», а в светлой теме
+            // тёмное пятно вокруг светлого виджета читалось как обрезанный
+            // фрагмент другого экрана.
+            PreviewTheme(
+                settings = settings,
+                dark = previewDark,
+                forceGlass = glassMode,
             ) {
-                MaterialPreview(
-                    settings = settings,
+                WidgetSchedulePreview(
+                    settings = widgetSettings,
+                    schedule = schedule,
+                    compact = true,
                     dark = previewDark,
-                    glassMode = glassMode,
-                    modifier = Modifier.padding(10.dp),
+                )
+            }
+
+            // У виджета своя тема. Если она закреплена (не «как в системе»),
+            // переключатель выше меняет только стекло вокруг него — без этой
+            // строки казалось бы, что переключатель не работает.
+            if (widgetSettings.theme != WidgetTheme.SYSTEM) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Тема виджета закреплена: " +
+                        if (widgetSettings.theme == WidgetTheme.LIGHT) "светлая" else "тёмная",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
                 )
             }
 
@@ -232,6 +280,7 @@ fun AppearanceScreen(
                 ChoiceChip(
                     title = "Material 3",
                     selected = !glassMode,
+                    role = Role.RadioButton,
                     onClick = {
                         haptics.click()
                         onModeChange(AppThemeMode.MATERIAL3)
@@ -241,6 +290,7 @@ fun AppearanceScreen(
                 ChoiceChip(
                     title = "Liquid Glass",
                     selected = glassMode,
+                    role = Role.RadioButton,
                     onClick = {
                         haptics.click()
                         onModeChange(AppThemeMode.LIQUID_GLASS)
@@ -259,7 +309,13 @@ fun AppearanceScreen(
             modifier = Modifier
                 .weight(1f)
                 .fadeTopEdge(
-                    color = MaterialTheme.colorScheme.background,
+                    // Тот же цвет, что реально лежит за списком. В стеклянной
+                    // теме это верх фона с цветным пятном, а
+                    // `colorScheme.background` там чёрный: гашение в чёрный
+                    // давало серую полосу поверх голубого градиента, то есть
+                    // ровно тот шов, который этот приём должен убирать.
+                    color = AppGlassTheme.current?.backdrop?.top
+                        ?: MaterialTheme.colorScheme.background,
                     // Гашение растёт вместе с прокруткой: у начала списка его
                     // нет, иначе первая карточка выглядела бы притемнённой.
                     // Множитель подобран так, чтобы полная плотность наступала
@@ -574,6 +630,7 @@ fun AppearanceScreen(
                             title = directionLabel(direction),
                             selected = settings.lightDirection == direction,
                             onClick = { onGlassChange { it.copy(lightDirection = direction) } },
+                            role = Role.RadioButton,
                         )
                     }
                 }
@@ -802,6 +859,10 @@ private enum class Sheet {
 /**
  * Строка пресета: название, пояснение и галочка у выбранного.
  *
+ * Роль [Role.RadioButton] и объединение подписей: пресеты взаимоисключают друг
+ * друга, и сервис чтения с экрана должен сообщать «выбрано» и читать название
+ * вместе с пояснением одним фокусом, а не тремя.
+ *
  * @param selected совпадают ли текущие параметры с пресетом
  */
 @Composable
@@ -814,14 +875,20 @@ private fun PresetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 60.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(if (selected) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
             } else {
                 NavBarGraphite
             })
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -849,7 +916,17 @@ private fun PresetRow(
     }
 }
 
-/** Кнопки действий над активным профилем. */
+/**
+ * Кнопки действий над активным профилем.
+ *
+ * Строка переносится, а не сжимается. Действий бывает пять («Имя», «Копия»,
+ * «Записать», «Сброс», «Удалить»), и в одну строку они не помещались: на узком
+ * экране последняя кнопка уезжала за край, а на широком всё выглядело нормально
+ * — то есть дефект проявлялся только у части людей. Перенос решает это без
+ * горизонтальной прокрутки, которая на такой короткой строке читается как
+ * «здесь что-то спрятано».
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileActions(
     profile: GlassProfile,
@@ -860,11 +937,12 @@ private fun ProfileActions(
     onSaveInto: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ProfileAction("Имя", onRename)
         ProfileAction("Копия", onDuplicate)
@@ -874,11 +952,21 @@ private fun ProfileActions(
     }
 }
 
-/** Компактная кнопка действия профиля. */
+/**
+ * Компактная кнопка действия профиля.
+ *
+ * Высота 44 dp — не «компактно, чтобы влезло», а минимальная цель нажатия.
+ * Видимая плашка при этом остаётся небольшой: растёт только область нажатия.
+ */
 @Composable
 private fun ProfileAction(label: String, onClick: () -> Unit) {
-    GlassButton(onClick = onClick, horizontalPadding = 10.dp, verticalPadding = 6.dp) {
-        Text(text = label, style = MaterialTheme.typography.labelMedium)
+    GlassButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 44.dp),
+        horizontalPadding = 14.dp,
+        verticalPadding = 6.dp,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -962,21 +1050,6 @@ private fun directionLabel(direction: LightDirection): String = when (direction)
     LightDirection.BOTTOM -> "\u2193"
     LightDirection.BOTTOM_RIGHT -> "\u2198"
 }
-
-/**
- * Подложка под предпросмотром материала.
- *
- * Не плашка, а мягкое свечение из центра: у него нет видимого края, поэтому
- * вокруг предпросмотра не появляется вторая рамка — а именно так читалась
- * ровная заливка. Стеклу при этом есть что преломлять, что и требуется.
- */
-private val PreviewBackdrop = Brush.radialGradient(
-    colorStops = arrayOf(
-        0.00f to Color(0xFF333A49),
-        0.45f to Color(0xFF16181F),
-        1.00f to Color.Transparent,
-    ),
-)
 
 /**
  * Насколько предпросмотр уезжает вверх при прокрутке списка.

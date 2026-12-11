@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,6 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +66,7 @@ import ru.uust.vr11.schedule.domain.ScheduleLogic
 import ru.uust.vr11.schedule.domain.SelectedDay
 import ru.uust.vr11.schedule.model.DaySchedule
 import ru.uust.vr11.schedule.model.Lesson
+import ru.uust.vr11.schedule.model.WeekOffset
 import ru.uust.vr11.schedule.model.glass.GlassLevel
 import ru.uust.vr11.schedule.ui.glass.GlassCard
 import ru.uust.vr11.schedule.ui.glass.GlassSubText
@@ -100,6 +107,12 @@ fun ScheduleScreen(viewModel: SetupViewModel) {
     // поддерживает сохранение в Bundle, а номер — обычное число.
     var manualDay by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    // Отложенный шаг: день и направление, которые не удалось показать сразу,
+    // потому что нужная неделя ещё не загружена. Хранится именно пара «откуда и
+    // куда», а не голый флаг: флаг применялся бы повторно и уводил на день
+    // дальше нужного — после субботы экран открывался на вторнике.
+    var pendingStep by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
+
     val data = state.schedule
     // День считается один раз на кадр: ScheduleLogic.selectDay зависит от
     // текущего времени, и вызывать его внутри каждого Text незачем.
@@ -116,15 +129,70 @@ fun ScheduleScreen(viewModel: SetupViewModel) {
         }
     }
 
-    // Переход к соседнему дню свайпом: двигаемся по дням недели, а не по списку
-    // загруженных дат. Так жест всегда понятен — «предыдущий/следующий день», —
-    // даже если конкретный день отсутствует в расписании.
+    // Переход к соседнему дню свайпом: двигаемся по учебным дням, а не по
+    // списку загруженных дат. Так жест всегда понятен — «предыдущий/следующий
+    // день», — даже если конкретный день отсутствует в расписании.
+    //
+    // Шаг считается через `neighbourDay`, а не «плюс один календарный день»:
+    // воскресенья в расписании нет, и после субботы свайп упирался бы в пустоту
+    // вместо понедельника следующей недели.
+    //
+    // Если соседа нет, это ещё не конец списка: возможно, неделя просто не
+    // скачана. Тогда просим её и повторяем шаг, когда данные придут — раньше
+    // жест упирался во вторую неделю и дальше не шёл.
+    val reference = remember { WeekOffset.current() }
     val stepDay: (Int) -> Unit = { step ->
-        val base = displayed?.day?.date ?: now.toLocalDate()
-        val next = base.plusDays(step.toLong())
-        data?.dayFor(next)?.let { day ->
-            manualDay = day.date.toEpochDay()
+        val current = displayed?.day?.date ?: now.toLocalDate()
+        val next = data?.let { ScheduleLogic.neighbourDay(it, current, step) }
+        if (next != null) {
+            manualDay = next.date.toEpochDay()
+        } else {
+            val offset = data?.let { ScheduleLogic.weekToLoadFor(it, current, step, reference) }
+            if (offset != null) {
+                pendingStep = current to step
+                viewModel.loadWeek(offset)
+            }
         }
+    }
+
+    // Отложенный шаг: данные догрузились — доезжаем до нужного дня. Шаг считается
+    // от сохранённого дня, а не от текущего выбранного: за время загрузки выбор
+    // мог не измениться, и повторный расчёт от него же дал бы тот же день.
+    LaunchedEffect(data, pendingStep) {
+        val (from, step) = pendingStep ?: return@LaunchedEffect
+        val next = data?.let { ScheduleLogic.neighbourDay(it, from, step) }
+
+        if (next == null) {
+            // Неделя уже загружена, но дня в ней нет (каникулы, пустая неделя).
+            // Держать запрос дальше незачем: иначе он выстрелил бы позже, когда
+            // данные изменятся по другой причине.
+            if (data != null && ScheduleLogic.weekToLoadFor(data, from, step, reference) == null) {
+                pendingStep = null
+            }
+            return@LaunchedEffect
+        }
+
+        // Снимаем запрос до выбора дня: иначе `manualDay` вызовет этот же эффект
+        // заново, и он шагнёт ещё раз.
+        pendingStep = null
+        manualDay = next.date.toEpochDay()
+    }
+
+    // Предзагрузка соседних недель: как только показанный день оказывается в
+    // крайней загруженной неделе, следующая подтягивается заранее.
+    //
+    // Без этого листание в новую неделю всегда упиралось бы в ожидание сети —
+    // жест отрабатывал бы, только когда ответит сервер. Ключ эффекта — набор
+    // загруженных недель и показанная дата, поэтому повторно он не срабатывает:
+    // один запрос на неделю, а не на кадр.
+    LaunchedEffect(data?.weeks?.keys, displayed?.day?.date) {
+        val day = displayed?.day?.date ?: return@LaunchedEffect
+        val loaded = data?.weeks?.keys.orEmpty()
+        if (loaded.isEmpty()) return@LaunchedEffect
+
+        val current = WeekOffset.of(day, reference)
+        if (current <= loaded.min()) viewModel.loadWeek(current - 1)
+        if (current >= loaded.max()) viewModel.loadWeek(current + 1)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -307,6 +375,12 @@ fun ScreenHeader(
 /**
  * Круглая кнопка обновления справа в шапке.
  *
+ * У кнопки нет подписи — только значок, поэтому она обязана представиться
+ * словами. Раньше `uiautomator` видел здесь элемент с текстом «» и без
+ * описания: человек с TalkBack слышал «кнопка» и не знал, что она делает. Пока
+ * идёт загрузка, кнопка ещё и сообщает состояние — иначе непонятно, почему
+ * нажатие ничего не меняет.
+ *
  * @param enabled `false` во время загрузки: повторное нажатие ничего не даст
  */
 @Composable
@@ -332,7 +406,16 @@ private fun RefreshButton(enabled: Boolean, onClick: () -> Unit) {
     }
 
     Box(
-        modifier = surface.clickable(enabled = enabled, onClick = onClick),
+        modifier = surface
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = if (enabled) "Обновить расписание" else "Обновление"
+                if (!enabled) stateDescription = "Загрузка"
+            },
         contentAlignment = Alignment.Center,
     ) {
         if (!enabled) {
@@ -372,7 +455,21 @@ private fun AccentBanner(
             .padding(horizontal = 20.dp)
             .clip(shape)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable(onClick = onClick)
+            // Баннер — одна кнопка, а не три подписи. Раньше здесь стоял
+            // кликабельный контейнер без роли и без объединения: в `uiautomator`
+            // он выглядел как узел с `NAF="true"`, а сервис чтения с экрана
+            // останавливался отдельно на контейнере и на каждой из трёх строк,
+            // ни на одной не сказав, что это вход в выбор группы.
+            //
+            // Подписи «СФ УУНиТ», «VR11 • ФМИТ» и дата читаются из самого
+            // текста, поэтому `contentDescription` не задаётся — иначе они
+            // звучали бы дважды. Действие объявляет `onClickLabel`.
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Выбрать группу",
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
         Text(
@@ -489,9 +586,13 @@ private fun DayChip(
 
     // Выбранный день приподнимается и слегка раздувается: это самое заметное
     // движение в ленте, и оно должно читаться как «пузырь» под пальцем.
+    //
+    // Затухание 0,45 было почти «желейным»: число перелетало выше на пару
+    // пикселей и возвращалось с отскоком. 0,72 — ещё живая пружина, но уже без
+    // качелей: для выбора дня они ничего не сообщают.
     val lift by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "dayLift",
     )
 
@@ -513,16 +614,24 @@ private fun DayChip(
             .glass(paint, shape, offset = offset)
     }
 
+    // Неактивный день гасится не прозрачностью текста, а отсутствием акцента.
+    // Раньше здесь стояло 45 % и 35 % альфы: подписи давали 2,4:1 и 1,9:1 — то
+    // есть день выглядел отключённым, хотя нажать его было можно. Приглушение
+    // теперь живёт в весе и цвете, а порог читаемости держится.
     val titleColor = when {
-        !enabled -> TextSecondary.copy(alpha = 0.45f)
+        !enabled -> disabledDayText()
         selected -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> TextPrimary
+        else -> MaterialTheme.colorScheme.onSurface
     }
     val subColor = when {
-        !enabled -> TextSecondary.copy(alpha = 0.35f)
-        selected -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-        else -> TextSecondary
+        !enabled -> disabledDayText().copy(alpha = DisabledDayMutedAlpha)
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+
+    // Подпись для accessibility здесь не собирается: видимый текст чипа —
+    // «Пт» и «11» — уже читается сервисом и объединяется в один узел. Описание
+    // добавляет только состояние, которого в тексте нет (см. `semantics` ниже).
 
     Column(
         modifier = modifier
@@ -536,7 +645,27 @@ private fun DayChip(
             }
             .clip(shape)
             .then(surface)
-            .clickable(enabled = enabled, onClick = onClick)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            // Подписи не дублируются: видимый текст «Пт» и «11» объединяется в
+            // один узел и читается как «Пт, 11, выбрано». В `contentDescription`
+            // те же слова давали «Пт, 11, Пт, 11» — сервис читал описание и
+            // текст подряд.
+            //
+            // Состояние добавляется отдельно, потому что его в тексте нет:
+            // «сегодня» на экране показано точкой, а «нет занятий» — только
+            // цветом. Без этого оба случая были невидимы для незрячего.
+            .semantics(mergeDescendants = true) {
+                val states = buildList {
+                    if (isToday) add("Сегодня")
+                    if (!enabled) add("Нет занятий")
+                }
+                if (states.isNotEmpty()) stateDescription = states.joinToString(", ")
+            }
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1042,5 +1171,28 @@ internal fun pluralLessons(count: Int): String {
     return "$count $word"
 }
 
-/** Прошедшая пара приглушается, но не исчезает: к ней ещё возвращаются. */
-private const val PastAlpha = 0.45f
+/**
+ * Прошедшая пара приглушается, но не исчезает: к ней ещё возвращаются.
+ *
+ * 45 % было мало: на графитовой карточке строка с преподавателем уходила в
+ * 2,4:1 — прошедшая пара читалась как выключенная, хотя её всё ещё читают.
+ * 80 % держит 4,8:1 для второстепенного текста и 11,7:1 для основного, и при
+ * этом пара по-прежнему явно тише текущей.
+ */
+private const val PastAlpha = 0.80f
+
+/**
+ * Подпись недоступного дня.
+ *
+ * Не прозрачность: 45 % на графите давали 2,4:1. Это `onSurfaceVariant` из
+ * схемы — тот же цвет, что у второстепенного текста, и он выведен под свою
+ * поверхность. Константа `#9E9EA4` была посчитана под тёмный графит и в
+ * светлой схеме давала **2,48:1**: день читался как «выключенный» и вместе с
+ * тем не читался вообще.
+ */
+@Composable
+@ReadOnlyComposable
+private fun disabledDayText(): Color = MaterialTheme.colorScheme.onSurfaceVariant
+
+/** Насколько ещё тише подпись дня недели над числом. */
+private const val DisabledDayMutedAlpha = 0.92f

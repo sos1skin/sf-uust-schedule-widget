@@ -1,4 +1,4 @@
-package ru.uust.vr11.schedule.widget
+﻿package ru.uust.vr11.schedule.widget
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -61,23 +61,42 @@ private const val BORDER_ALPHA = 0.25f
  * Восемь процентов белого: этого хватает, чтобы правый блок читался как
  * отдельная поверхность поверх стекла, и мало, чтобы он выглядел плотной
  * непрозрачной плашкой.
+ *
+ * Константа публичная намеренно: предпросмотр виджета рисует ту же карточку
+ * обычным Compose и обязан брать ровно это значение, иначе правая колонка на
+ * превью и на рабочем столе будет отличаться плотностью.
  */
-private val CARD_GLASS_FILL = Color.White.copy(alpha = 0.08f)
+val CARD_GLASS_FILL = Color.White.copy(alpha = 0.08f)
+
+/**
+ * Прозрачность точек для непросмотренных пар.
+ *
+ * Тоже общая с предпросмотром: точки — не текст, порог 4,5:1 к ним не
+ * применяется, но исчезать они не должны. 30 % на светлых обоях давали
+ * разницу с подложкой около 1,3:1, и точки пропадали; 55 % держит их
+ * различимыми и оставляет заметно тише закрашенных.
+ */
+const val DOT_INACTIVE_ALPHA = 0.55f
+
+/** Прозрачность точек-индикаторов: общая для виджета и предпросмотра. */
+const val DOT_SIZE_DP = 5
 
 /**
  * Цвет ФИО преподавателя.
  *
- * В Material 3 это обычный второстепенный цвет. В стекле он слишком тихий:
- * подпись идёт поверх размытых обоев, и серый на сером терялся. Поэтому
- * в стеклянной теме — белый с прозрачностью 85 %: заметно светлее подписи
- * дня, но всё ещё тише названия пары.
+ * Берётся из палитры, а не задаётся белым. Раньше в стекле здесь стоял
+ * `Color.White.copy(alpha = 0.85f)` — и на светлом стекле это давало белое по
+ * белому: на рабочем столе ФИО было не прочитать, хотя в предпросмотре оно
+ * читалось (превью всегда брало `onSurfaceVariant`). Именно расхождение
+ * превью с виджетом и вскрыло ошибку.
+ *
+ * Сейчас палитра стекла сама считает второстепенный цвет контрастным к своей
+ * подложке (`#4A5464` на светлом стекле, `#CED3DB` на тёмном), поэтому
+ * отдельная ветка для стекла больше не нужна.
+ *
+ * Публичная: предпросмотр обязан показывать тот же цвет.
  */
-private fun teacherColor(palette: WidgetPalette): Color =
-    if (palette.glass == null) {
-        palette.onSurfaceVariant
-    } else {
-        Color.White.copy(alpha = 0.85f)
-    }
+fun widgetTeacherColor(palette: WidgetPalette): Color = palette.onSurfaceVariant
 /**
  * Геометрия и цвета рамки виджета, посчитанные один раз.
  *
@@ -607,7 +626,7 @@ private fun WideLayout(
 
                 // Тип занятия и аудитория — на мягкой акцентной подложке.
                 LessonBadge(
-                    text = badgeText(focus),
+                    text = widgetBadgeText(focus),
                     radius = skin.cardRadius,
                     container = palette.primaryContainer,
                     content = palette.onPrimaryContainer,
@@ -619,7 +638,7 @@ private fun WideLayout(
                     Text(
                         text = focus.teacher,
                         style = TextStyle(
-                            ColorProvider(teacherColor(palette)),
+                            ColorProvider(widgetTeacherColor(palette)),
                             fontSize = 9.sp,
                         ),
                         maxLines = 1,
@@ -633,7 +652,7 @@ private fun WideLayout(
             if (focus != null) {
                 // Номер пары здесь намеренно не выводится: время должно читаться сразу.
                 Text(
-                    text = timeRange(focus),
+                    text = widgetTimeRange(focus),
                     style = TextStyle(
                         ColorProvider(palette.onSurface),
                         fontSize = (if (dense) 17 else 20).sp,
@@ -821,7 +840,7 @@ private fun SquareLayout(
                     )
                     Spacer(modifier = GlanceModifier.height(4.dp))
                     Text(
-                        text = timeRange(lesson, numberOrNull(state)),
+                        text = widgetTimeRange(lesson, numberOrNull(state)),
                         style = TextStyle(
                             ColorProvider(palette.onSurface),
                             fontSize = 15.sp,
@@ -849,7 +868,7 @@ private fun SquareLayout(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val lesson = state.focusLesson
-            val badge = if (lesson == null) "" else badgeText(lesson)
+            val badge = if (lesson == null) "" else widgetBadgeText(lesson)
             if (badge.isNotBlank()) {
                 LessonBadge(
                     text = badge,
@@ -1095,7 +1114,7 @@ private fun ProgressDots(count: Int, bright: Int, palette: WidgetPalette) {
 
     val dots = count.coerceAtMost(8)
     val brightCount = bright.coerceIn(0, dots)
-    val dotSize = 5.dp
+    val dotSize = DOT_SIZE_DP.dp
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         repeat(dots) { index ->
@@ -1106,7 +1125,7 @@ private fun ProgressDots(count: Int, bright: Int, palette: WidgetPalette) {
                         if (index < brightCount) {
                             palette.primary
                         } else {
-                            palette.onSurfaceVariant.copy(alpha = 0.3f)
+                            palette.onSurfaceVariant.copy(alpha = DOT_INACTIVE_ALPHA)
                         },
                     )
                     .cornerRadius(dotSize / 2),
@@ -1119,13 +1138,13 @@ private fun ProgressDots(count: Int, bright: Int, palette: WidgetPalette) {
 }
 
 /** «Пр • 305-ФМИТ»; пустая строка, если тип и аудитория неизвестны. */
-private fun badgeText(lesson: Lesson): String =
+fun widgetBadgeText(lesson: Lesson): String =
     listOf(lesson.type, lesson.cabinet)
         .filter { it.isNotBlank() }
         .joinToString(" • ")
 
 /** «10:10 – 11:40» либо «2. 10:10 – 11:40», если передан номер пары. */
-private fun timeRange(lesson: Lesson, number: String? = null): String {
+fun widgetTimeRange(lesson: Lesson, number: String? = null): String {
     val range = "${lesson.startLabel} – ${lesson.endLabel}"
     return if (number.isNullOrBlank()) range else "$number. $range"
 }

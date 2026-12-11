@@ -30,3 +30,16 @@ out/
 Thumbs.db
 *.log
 *.hprof
+
+# --- Временные файлы отладки ---
+_*.txt
+_*.log
+_*.png
+
+# --- Скриншоты проверки на устройстве ---
+shots/
+
+# --- Локальные инструменты ---
+ffmpeg.exe
+ffplay.exe
+ffprobe.exe

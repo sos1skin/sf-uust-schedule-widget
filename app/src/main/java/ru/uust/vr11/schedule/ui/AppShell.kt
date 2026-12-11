@@ -8,7 +8,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +26,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +54,7 @@ import ru.uust.vr11.schedule.ui.theme.NavBarHeight
 import ru.uust.vr11.schedule.ui.theme.TextPrimary
 import ru.uust.vr11.schedule.ui.theme.TextSecondary
 import ru.uust.vr11.schedule.ui.theme.glass
+import ru.uust.vr11.schedule.ui.theme.motionDuration
 import ru.uust.vr11.schedule.ui.theme.rememberBackdropOffset
 import ru.uust.vr11.schedule.ui.theme.trackBackdrop
 
@@ -102,6 +105,10 @@ fun AppShell(
     // рисует GlassBackdropHost, и стекло показывало бы чёрный прямоугольник.
     val glassActive = AppGlassTheme.current != null
 
+    // Длительность перехода читается здесь, а не в `transitionSpec`: тот блок
+    // не `@Composable`, и обращаться к локальным значениям из него нельзя.
+    val tabFade = motionDuration(TabFadeMillis)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -112,11 +119,17 @@ fun AppShell(
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
-                // Мягкий вход: появление с лёгким увеличением. Смена вкладки
-                // не должна выглядеть как рывок на новую страницу.
-                (fadeIn(tween(durationMillis = 220)) +
-                    scaleIn(initialScale = 0.96f, animationSpec = tween(durationMillis = 220)))
-                    .togetherWith(fadeOut(tween(durationMillis = 150)))
+                // Смена вкладки — частое действие, и на нём движение должно быть
+                // почти незаметным: короткое проявление без масштаба. Раньше
+                // здесь было `scaleIn(0.96)` на 220 мс, и каждый переход выглядел
+                // как «нырок» страницы — на частой навигации это утомляет, а
+                // Apple прямо не рекомендует анимировать то, что человек делает
+                // постоянно.
+                //
+                // Длительность берётся из системной настройки: при выключенных
+                // анимациях переход не проигрывается вовсе.
+                fadeIn(tween(durationMillis = tabFade))
+                    .togetherWith(fadeOut(tween(durationMillis = tabFade / 2)))
             },
             label = "tab",
         ) { current ->
@@ -134,6 +147,11 @@ fun AppShell(
                     val state by viewModel.state.collectAsStateWithLifecycle()
                     ru.uust.vr11.schedule.ui.theme.AppearanceScreen(
                         theme = state.themeSettings,
+                        // Предпросмотр на этой вкладке — сам виджет, поэтому ему
+                        // нужны настройки виджета и расписание: настраивать стекло
+                        // вслепую, не видя результата на рабочем столе, бессмысленно.
+                        widgetSettings = state.widgetSettings,
+                        schedule = state.schedule,
                         onModeChange = viewModel::setThemeMode,
                         onGlassChange = viewModel::updateGlass,
                         onApplyMaterial = viewModel::applyMaterial,
@@ -169,37 +187,49 @@ fun AppShell(
 /**
  * Затемнение под плавающей капсулой.
  *
- * Капсула полупрозрачная и лежит поверх списка. Само стекло показывает не
- * содержимое под ним, а размытый фон экрана, поэтому строки не «плывут», а
- * просто просвечивают сквозь подложку — и текст налезал на подписи вкладок.
- * Этот слой гасит список к низу экрана: содержимое уходит в фон плавно, как в
- * системных приложениях, и капсула читается на любом месте прокрутки.
+ * Капсула полупрозрачная и лежит поверх списка, а размывать живой список на
+ * каждой прокрутке Android не умеет: `RenderEffect` дорог на полный экран, и
+ * стекло показывает размытый фон экрана, а не содержимое под собой. Значит
+ * строки под капсулой видны резко — и именно их гасит этот слой.
  *
- * Градиент, а не плотная плашка: у самого низа он почти непрозрачный, выше
- * растворяется — иначе на экране появилась бы вторая панель.
+ * Гасит — но не закрашивает. Раньше здесь была плита в 196 dp, доходившая до
+ * полной непрозрачности на 62 % высоты: под капсулой оказывался ровный
+ * прямоугольник цвета фона, и последний элемент списка читался как обрезанный
+ * по линейке. Теперь это именно краевое затухание: плотным слой остаётся только
+ * в полосе под капсулой, где он и нужен, а выше растворяется — тот же приём, что
+ * у `fadeTopEdge`, только снизу.
+ *
+ * Цвет затухания совпадает с фактическим низом фона, а не с `colorScheme`: в
+ * стеклянной теме это разные цвета, и несовпадение читалось серой полосой
+ * поверх градиента.
+ *
+ * Высота считается от капсулы, а не «на глаз»: 64 dp капсулы, 16 dp отступа и
+ * 40 dp на плавный вход. Всё, что выше, — уже контент, и гасить его незачем.
  */
 @Composable
 private fun NavBarScrim(modifier: Modifier = Modifier) {
-    val fade = MaterialTheme.colorScheme.background
+    // Цвет берётся из фона приложения, а не из `colorScheme.background`. В
+    // стеклянной теме `background` — это чистый чёрный (или `#FBFBFC` в
+    // светлой), а за списком нарисован градиент с цветными пятнами. Затухание в
+    // чёрный на светлой схеме давало серую полосу поверх голубого фона — шов
+    // ровно там, где в макете его нет.
+    val glass = AppGlassTheme.current
+    val fade = glass?.backdrop?.bottom ?: MaterialTheme.colorScheme.background
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(NavBarScrimHeight)
             .background(
-                // Несколько плавных ступеней вместо двух: с двумя видна резкая
-                // граница там, где гашение начинается, и список выглядит
-                // обрезанным по линейке.
-                //
-                // Плато затемнения укорочено: раньше оно начиналось почти от
-                // середины полосы, и последний элемент списка — кнопка сброса в
-                // «Оформлении» — читался как выключенный. Теперь плотная часть
-                // приходится ровно на капсулу, а выше контент лишь мягко гаснет.
+                // Доли считаны от верха полосы. Капсула занимает 16…80 dp от низа,
+                // то есть 0,42…0,92 высоты полосы: под ней слой почти плотный,
+                // выше — только мягкий переход, ниже — полоса под жестовой зоной.
                 Brush.verticalGradient(
                     colorStops = arrayOf(
                         0.00f to Color.Transparent,
-                        0.28f to fade.copy(alpha = 0.26f),
-                        0.50f to fade.copy(alpha = 0.74f),
-                        0.62f to fade,
+                        0.30f to fade.copy(alpha = 0.10f),
+                        0.52f to fade.copy(alpha = 0.45f),
+                        0.72f to fade.copy(alpha = 0.86f),
+                        0.88f to fade,
                         1.00f to fade,
                     ),
                 ),
@@ -207,8 +237,13 @@ private fun NavBarScrim(modifier: Modifier = Modifier) {
     )
 }
 
-/** Высота затемнения: капсула вместе с отступом и запасом на плавный переход. */
-private val NavBarScrimHeight = 196.dp
+/**
+ * Высота затемнения: капсула (64 dp), её отступ (16 dp) и вход в градиент (40 dp).
+ */
+private val NavBarScrimHeight = 120.dp
+
+/** Длительность проявления новой вкладки. */
+private const val TabFadeMillis = 150
 
 /**
  * Плавающая капсула навигации.
@@ -280,6 +315,10 @@ private fun NavBarItem(
 ) {
     // Пружина с перелётом: значок чуть «подпрыгивает», когда становится
     // активным, и мягко сжимается под пальцем.
+    //
+    // Перелёт оставлен только на выборе: там он сообщает «вкладка сменилась».
+    // На нажатии он был лишним — палец держит кнопку доли секунды, и отскок
+    // успевал начаться, но не закончиться, из-за чего значок дёргался.
     val animation by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = spring(
@@ -294,7 +333,7 @@ private fun NavBarItem(
     val press by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "navPress",
@@ -308,21 +347,35 @@ private fun NavBarItem(
     val scaleBy = (1f + 0.08f * bump - 0.06f * press.coerceIn(0f, 1f))
         .coerceIn(MinIconScale, MaxIconScale)
 
+    // Неактивная вкладка остаётся полноценной подписью, а не «выключенной»:
+    // 85 % прозрачности на стеклянной капсуле давали 4,0:1 — ниже порога. Роль
+    // неактивной вкладки передаётся выбранностью (`selectable`), а не цветом.
+    // Оба цвета берутся из схемы: константы под тёмную капсулу в светлой теме
+    // давали 2,08:1, то есть подпись просто пропадала.
     val color = if (selected) {
-        TextPrimary
+        MaterialTheme.colorScheme.onSurface
     } else {
-        TextSecondary.copy(alpha = 0.85f)
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Column(
         modifier = modifier
+            // Площадь нажатия — не меньше системных 48 dp по высоте: подпись
+            // вкладки мелкая, и палец должен попадать в неё так же уверенно, как
+            // в значок. Ширину задаёт `weight(1f)` в капсуле.
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(24.dp))
             .selectable(
                 selected = selected,
+                role = Role.Tab,
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
             )
+            // Пункт навигации — один узел: значок, подпись и подсветка не должны
+            // читаться как три остановки. Роль `Tab` добавляет «выбрано», а
+            // `mergeDescendants` собирает подпись в описание элемента.
+            .semantics(mergeDescendants = true) {}
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
