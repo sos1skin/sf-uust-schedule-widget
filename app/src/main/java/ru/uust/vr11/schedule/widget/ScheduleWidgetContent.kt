@@ -1,4 +1,4 @@
-﻿package ru.uust.vr11.schedule.widget
+package ru.uust.vr11.schedule.widget
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -80,6 +80,124 @@ const val DOT_INACTIVE_ALPHA = 0.55f
 
 /** Прозрачность точек-индикаторов: общая для виджета и предпросмотра. */
 const val DOT_SIZE_DP = 5
+
+/**
+ * Доля ширины, которую занимает левая колонка в раскладке 4×2.
+ *
+ * Публичная, потому что по ней же считается превью. Раньше превью брало 46 %
+ * от *внутренней* ширины плитки, а виджет — от полной, и колонки расходились на
+ * 15…20 dp: время «13:50 – 15:20» на превью не влезало и обрезалось до
+ * «13:50 –», хотя на рабочем столе печаталось целиком.
+ */
+const val WIDE_LEFT_FRACTION = 0.46f
+
+/** Минимальная и максимальная ширина левой колонки 4×2, dp. */
+const val WIDE_LEFT_MIN_DP = 48
+const val WIDE_LEFT_MAX_DP = 220
+
+/** Зазор между колонками 4×2, dp. */
+const val WIDE_GAP_DP = 8
+
+/**
+ * Размер кнопки обновления в шапке, dp.
+ *
+ * Общая константа: предпросмотр рисует ту же иконку тем же размером, что и
+ * виджет. Раньше в превью стоял текстовый «↻» в 10 sp — другой рисунок и
+ * другой кегль, и шапка на обоях выглядела иначе, чем в приложении.
+ */
+const val WIDE_REFRESH_ICON_DP = 14
+
+/**
+ * Ячейка 4×2 на рабочем столе, dp — то, что человек видит на обоях.
+ *
+ * Измерено на устройстве: 928×437 px при плотности 480, то есть 309×146 dp.
+ * В этих dp рисуется предпросмотр: он обязан занимать столько же места, сколько
+ * настоящая плитка, иначе он не покажет, как виджет ляжет на экран.
+ */
+const val WIDGET_CELL_WIDTH_DP = 309
+const val WIDGET_CELL_HEIGHT_DP = 146
+
+/**
+ * `LocalSize`, который лончер сообщает для ячейки [WIDGET_CELL_WIDTH_DP]×[WIDGET_CELL_HEIGHT_DP].
+ *
+ * Это не то же самое, что размер ячейки: система отдаёт виджету область меньше
+ * ячейки, и Glance раскладывает содержимое по ней. На проверенном устройстве
+ * для плитки 309×146 dp приходит 276×116 dp — и именно от этих чисел виджет
+ * считает ширину левой колонки и кегли. Пока предпросмотр брал 300×140 dp, он
+ * попадал в не-плотный режим и печатал текст крупнее, чем на обоях.
+ */
+const val WIDGET_LAYOUT_WIDTH_DP = 276
+const val WIDGET_LAYOUT_HEIGHT_DP = 116
+
+/**
+ * Ширина левой колонки раскладки 4×2 для плитки шириной [width].
+ *
+ * Считается от полной ширины виджета, а не от внутренней: так это делает сам
+ * виджет, и превью обязано повторять ту же арифметику, иначе колонки разъедутся.
+ */
+fun wideLeftWidth(width: Dp): Dp =
+    (width * WIDE_LEFT_FRACTION).coerceIn(WIDE_LEFT_MIN_DP.dp, WIDE_LEFT_MAX_DP.dp)
+
+/**
+ * Ширина, от которой `WideLayout` считает левую колонку.
+ *
+ * Не путать с [wideLeftWidth]: виджет передаёт в раскладку `LocalSize` минус
+ * отступы с обеих сторон, а сам `Row` при этом растягивается на всю внутреннюю
+ * ширину плитки. Из-за этого левая колонка выходит уже, а правая карточка шире,
+ * чем при расчёте «в лоб».
+ *
+ * Предпросмотр обязан повторять именно это поведение, иначе колонки разъезжаются.
+ * Раньше он брал полную ширину `LocalSize` — левая колонка получалась 127 dp
+ * вместо 116 dp, и правая карточка начиналась на 11 dp правее, чем на обоях.
+ */
+fun wideLayoutWidth(localWidth: Dp, padding: Dp): Dp =
+    (localWidth - padding * 2).coerceAtLeast(120.dp)
+
+/** Высота, от которой `WideLayout` определяет плотный режим. */
+fun wideLayoutHeight(localHeight: Dp, padding: Dp): Dp =
+    (localHeight - padding * 2).coerceAtLeast(60.dp)
+
+/**
+ * Кегли широкой раскладки 4×2 — общие для виджета и предпросмотра.
+ *
+ * Раньше эти числа были продублированы в превью, и оно разошлось с рабочим
+ * столом: там виджет раскладывается в «плотном» режиме, а превью рисовало
+ * крупным. Теперь оба берут значения отсюда, и разойтись они не могут.
+ */
+object WideType {
+    /** «СЛЕДУЮЩАЯ ПАРА». */
+    fun caps(dense: Boolean): Int = if (dense) 8 else 9
+
+    /** Название предмета в левой колонке. */
+    fun subject(dense: Boolean): Int = if (dense) 13 else 15
+
+    /** Плашка «Пр • 305-ФМИТ». */
+    fun badge(dense: Boolean): Int = if (dense) 8 else 9
+
+    /** Время пары — самое крупное в плитке. */
+    fun time(dense: Boolean): Int = if (dense) 17 else 20
+
+    /** Подпись дня под временем. */
+    fun day(dense: Boolean): Int = if (dense) 9 else 10
+
+    /** Подсказка в правой карточке при пустом списке. */
+    fun empty(dense: Boolean): Int = if (dense) 9 else 10
+}
+
+/**
+ * Плотный режим широкой раскладки.
+ *
+ * Glance сообщает живому экземпляру `LocalSize` меньше самой ячейки лончера:
+ * на проверенном устройстве плитка 4×2 занимает 309×146 dp, а `LocalSize`
+ * приходит 276×116 dp. Виджет считает кегли и колонки именно от `LocalSize`.
+ *
+ * Плотный режим включается и от ячейки, и от `LocalSize`, поэтому сам по себе
+ * этот предикат расхождение превью с обоями не объясняет: беда была в том, что
+ * превью вообще не спрашивало режим и печатало кегли литералами. Предикат
+ * вынесен сюда, чтобы обе стороны отвечали на вопрос одинаково.
+ */
+fun isDenseHeight(height: Dp): Boolean = height < 140.dp
+
 
 /**
  * Цвет ФИО преподавателя.
@@ -395,8 +513,8 @@ private fun WidgetBody(
         mode == WidgetMode.Wide -> WideLayout(
             state = state,
             refreshAction = refreshAction,
-            width = (width - padding * 2).coerceAtLeast(120.dp),
-            height = (height - padding * 2).coerceAtLeast(60.dp),
+            width = wideLayoutWidth(width, padding),
+            height = wideLayoutHeight(height, padding),
             skin = skin,
             palette = palette,
         )
@@ -579,12 +697,16 @@ private fun WideLayout(
     palette: WidgetPalette,
 ) {
     // Низкая ячейка (4×2 на плотной сетке) — мельче шрифты левой колонки.
-    val dense = height < 140.dp
-    val gap = 8.dp
+    val dense = isDenseHeight(height)
+    val gap = WIDE_GAP_DP.dp
     // Левая колонка ~46 %, правая карточка забирает всё оставшееся место (~54 %).
     // В Glance нет weight(0.54f), поэтому слева ширина фиксированная, а справа
     // defaultWeight() — так карточка гарантированно доходит до правого края.
-    val leftWidth = (width * 0.46f).coerceIn(48.dp, 220.dp)
+    //
+    // Формула вынесена в [wideLeftWidth]: по ней же считает превью. Раньше здесь
+    // стояли те же числа, но превью подставляло внутреннюю ширину, и колонки
+    // расходились — время в превью обрезалось.
+    val leftWidth = wideLeftWidth(width)
 
     Row(modifier = GlanceModifier.fillMaxSize()) {
         /* ---------- Левая колонка: главная пара ---------- */
@@ -593,7 +715,7 @@ private fun WideLayout(
                 state = state,
                 refreshAction = refreshAction,
                 palette = palette,
-                capsSize = if (dense) 8 else 9,
+                capsSize = WideType.caps(dense),
                 showGroup = true,
             )
 
@@ -606,7 +728,7 @@ private fun WideLayout(
                     text = "Пар нет",
                     style = TextStyle(
                         ColorProvider(palette.onSurface),
-                        fontSize = (if (dense) 13 else 15).sp,
+                        fontSize = WideType.subject(dense).sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 2,
@@ -616,7 +738,7 @@ private fun WideLayout(
                     text = focus.subject,
                     style = TextStyle(
                         ColorProvider(palette.onSurface),
-                        fontSize = (if (dense) 13 else 15).sp,
+                        fontSize = WideType.subject(dense).sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 2,
@@ -630,7 +752,7 @@ private fun WideLayout(
                     radius = skin.cardRadius,
                     container = palette.primaryContainer,
                     content = palette.onPrimaryContainer,
-                    fontSize = if (dense) 8 else 9,
+                    fontSize = WideType.badge(dense),
                 )
 
                 if (state.settings.showTeacher && focus.teacher.isNotBlank()) {
@@ -655,7 +777,7 @@ private fun WideLayout(
                     text = widgetTimeRange(focus),
                     style = TextStyle(
                         ColorProvider(palette.onSurface),
-                        fontSize = (if (dense) 17 else 20).sp,
+                        fontSize = WideType.time(dense).sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
@@ -674,7 +796,7 @@ private fun WideLayout(
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(
                             ColorProvider(palette.onSurfaceVariant),
-                            fontSize = if (dense) 9.sp else 10.sp,
+                            fontSize = WideType.day(dense).sp,
                         ),
                         maxLines = 1,
                     )
@@ -711,7 +833,7 @@ private fun WideLayout(
                     },
                     style = TextStyle(
                         ColorProvider(palette.onSurfaceVariant),
-                        fontSize = if (dense) 9.sp else 10.sp,
+                        fontSize = WideType.empty(dense).sp,
                     ),
                     maxLines = 3,
                 )
@@ -960,7 +1082,7 @@ private fun HeaderRow(
             )
             Spacer(modifier = GlanceModifier.width(4.dp))
         }
-        RefreshIcon(action = refreshAction, palette = palette, size = 14.dp)
+        RefreshIcon(action = refreshAction, palette = palette, size = WIDE_REFRESH_ICON_DP.dp)
     }
 }
 
