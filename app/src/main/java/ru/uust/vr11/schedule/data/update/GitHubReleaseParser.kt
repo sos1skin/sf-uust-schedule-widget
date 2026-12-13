@@ -61,9 +61,18 @@ object GitHubReleaseParser {
      * Делит описание на метку и пункты списка.
      *
      * Метка ищется в первой непустой строке и удаляется из текста для
-     * пользователя. Маркеры markdown-списка (`-`, `*`, `•`) срезаются, а
-     * заголовки `###` и пустые строки пропускаются: полноценный Markdown не
-     * поддерживается, но текст не должен выглядеть сырым.
+     * пользователя. Дальше каждая строка очищается [MarkdownStripper]: диалог
+     * показывает пункты обычным текстом, поэтому `**жирный**`, ссылки, инлайн-код
+     * и нумерация `1.` должны быть сняты заранее — иначе они видны как есть.
+     *
+     * Строки одного абзаца склеиваются. В описаниях релизов абзац часто
+     * переносят руками, и если считать каждую строку отдельным пунктом, текст
+     * рвётся посередине фразы: «…и установленное приложение, и» — один пункт,
+     * «опубликованный APK подписаны…» — другой. Границей пункта считается
+     * пустая строка, заголовок, разделитель и маркер списка.
+     *
+     * Пустые после очистки строки пропускаются: заголовки `###`, разделители
+     * `---` и цитаты не должны превращаться в пустые пункты с точкой.
      */
     fun parseNotes(body: String): ParsedNotes {
         val lines = body.lines()
@@ -74,13 +83,85 @@ object GitHubReleaseParser {
 
         val contentStart = if (mandatory) firstContentIndex + 1 else 0
 
-        val items = lines.drop(contentStart)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { it.removePrefix("###").trim() }
-            .filter { it.isNotEmpty() }
-            .map { it.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim() }
-            .filter { it.isNotEmpty() }
+        val items = mutableListOf<String>()
+        val paragraph = StringBuilder()
+
+        fun flush() {
+            val text = paragraph.toString().trim()
+            if (text.isNotEmpty()) items += text
+            paragraph.setLength(0)
+        }
+
+        val content = lines.drop(contentStart)
+        var inFence = false
+
+        for ((index, raw) in content.withIndex()) {
+            val trimmed = raw.trim()
+
+            // Ограда блока кода. Внутри ограды строки берутся как есть: это
+            // код или контрольная сумма, и очищать в них нечего — иначе из
+            // `sha256:…` пропали бы подчёркивания, а из кода — звёздочки.
+            if (MarkdownStripper.isFence(trimmed)) {
+                flush()
+                inFence = !inFence
+                continue
+            }
+            if (inFence) {
+                flush()
+                if (trimmed.isNotEmpty()) items += trimmed
+                continue
+            }
+
+            // Пустая строка и разделитель закрывают текущий абзац.
+            if (trimmed.isEmpty() || MarkdownStripper.isSeparator(trimmed)) {
+                flush()
+                continue
+            }
+
+            // Шапка таблицы: строка, за которой идёт разделитель `| --- |`.
+            // Сама шапка не нужна — в списке изменений она повторяла бы
+            // названия колонок без данных.
+            if (MarkdownStripper.isTableRow(trimmed) &&
+                index + 1 < content.size &&
+                MarkdownStripper.isTableSeparator(content[index + 1].trim())
+            ) {
+                flush()
+                continue
+            }
+
+            // Разделитель шапки без шапки — тоже мусор.
+            if (MarkdownStripper.isTableSeparator(trimmed)) {
+                flush()
+                continue
+            }
+
+            // Строка таблицы — отдельный пункт: соседние строки разделяет
+            // разметка, а не пустая строка, и склеивать их в абзац нельзя.
+            if (MarkdownStripper.isTableRow(trimmed)) {
+                flush()
+                val row = MarkdownStripper.stripLine(trimmed)
+                if (row.isNotEmpty()) items += row
+                continue
+            }
+
+            // Заголовок, элемент списка и цитата начинают новый пункт.
+            val standalone = MarkdownStripper.isHeading(trimmed) ||
+                MarkdownStripper.startsListItem(trimmed) ||
+                MarkdownStripper.isQuote(trimmed)
+            if (standalone) flush()
+
+            val cleaned = MarkdownStripper.stripLine(trimmed)
+            if (cleaned.isEmpty()) {
+                flush()
+                continue
+            }
+
+            if (paragraph.isNotEmpty()) paragraph.append(' ')
+            paragraph.append(cleaned)
+
+            if (standalone) flush()
+        }
+        flush()
 
         return ParsedNotes(mandatory = mandatory, items = items)
     }
