@@ -16,9 +16,11 @@ import java.io.File
  * другим ключом. Во всех этих случаях системный установщик откажет, причём с
  * невнятным сообщением — лучше проверить заранее и объяснить причину.
  *
- * Сверка подписи особенно важна при обновлении debug-сборки: GitHub-релиз и
- * локальная сборка из Android Studio подписаны разными ключами, и установка
- * невозможна без переустановки приложения.
+ * Проверка совещательная, а не решающая: настоящую сверку подписи делает
+ * системный установщик. Поэтому отказ здесь уместен только тогда, когда мы
+ * точно знаем причину. Если подпись прочитать не удалось, установка
+ * передаётся системе — иначе собственный сбой чтения превращается в ложное
+ * «подписано другим ключом» и совет удалить приложение.
  */
 class ApkInspector(context: Context) {
 
@@ -27,8 +29,9 @@ class ApkInspector(context: Context) {
 
     /**
      * @param installedVersionCode `versionCode` установленного приложения.
-     * @throws UpdateException если APK повреждён, чужой, старее или подписан
-     *   другим ключом.
+     * @throws UpdateException если APK повреждён, чужой или старее. Не бросает,
+     *   если подпись прочитать не удалось: в этом случае решение остаётся за
+     *   системным установщиком.
      */
     fun validate(file: File, installedVersionCode: Long) {
         val archive = readArchive(file)
@@ -42,8 +45,22 @@ class ApkInspector(context: Context) {
             throw UpdateException("В обновлении более старая версия приложения")
         }
 
-        if (!sameSignature(archive)) {
-            throw UpdateException(
+        when (signatureVerdict(archive)) {
+            SignatureVerdict.MATCH -> Unit
+
+            // Подпись прочитать не удалось — это наша проблема, а не пользователя.
+            // Настоящую сверку всё равно делает системный установщик, он и
+            // откажет, если ключ действительно чужой. Блокировать установку из-за
+            // собственного сбоя чтения нельзя: именно так и появилось ложное
+            // «подписано другим ключом» на APK с правильной подписью.
+            SignatureVerdict.UNREADABLE -> Log.w(
+                TAG,
+                "Подпись архива не прочитана — установку отдаём системе",
+            )
+
+            // А вот прочитанная чужая подпись — факт: установщик откажет, и лучше
+            // сказать об этом заранее и понятными словами.
+            SignatureVerdict.DIFFERENT -> throw UpdateException(
                 "Обновление подписано другим ключом — установите его после удаления приложения",
             )
         }
@@ -57,15 +74,27 @@ class ApkInspector(context: Context) {
         return info?.let { versionCodeOf(it) } ?: 0L
     }
 
+    /**
+     * Сведения об APK из файла.
+     *
+     * Флаги подписи здесь обязательны. `getPackageArchiveInfo` заполняет
+     * `signingInfo` только по запросу `GET_SIGNING_CERTIFICATES`; с `flags = 0`
+     * поле остаётся `null`. Раньше здесь стоял ноль, и дальше срабатывала
+     * цепочка: `signingInfo == null` → список сертификатов пуст →
+     * [signatureVerdict] возвращал «не совпало» → пользователь видел «подписано
+     * другим ключом» на APK, подписанном тем же ключом. Ошибка воспроизводилась
+     * всегда: собрать APK с v1-подписью, на которой это незаметно, современный
+     * Gradle уже не может, а v2 без флага не читается.
+     */
     private fun readArchive(file: File): PackageInfo? = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getPackageArchiveInfo(
                 file.absolutePath,
-                PackageManager.PackageInfoFlags.of(0L),
+                PackageManager.PackageInfoFlags.of(SIGNATURE_FLAGS.toLong()),
             )
         } else {
             @Suppress("DEPRECATION")
-            packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            packageManager.getPackageArchiveInfo(file.absolutePath, SIGNATURE_FLAGS)
         }
     }.onFailure { Log.w(TAG, "Не удалось разобрать APK", it) }
         .getOrNull()
@@ -79,22 +108,21 @@ class ApkInspector(context: Context) {
         }
 
     /**
-     * Совпадает ли подпись архива с подписью установленного приложения.
+     * Сверяет подпись архива с подписью установленного приложения.
      *
-     * Достаточно одного общего сертификата: при ротации ключей APK содержит и
-     * старый, и новый.
+     * Решение принимает [compareSignatures]: там же объяснено, почему пустой
+     * список сертификатов — это «не прочитали», а не «другой ключ».
      */
-    private fun sameSignature(archive: PackageInfo): Boolean {
+    private fun signatureVerdict(archive: PackageInfo): SignatureVerdict {
+        val candidate = archive.signerCertificates()
+        if (candidate.isEmpty()) return SignatureVerdict.UNREADABLE
+
         val installed = runCatching {
             packageInfo(packageName, flags = SIGNATURE_FLAGS)
         }.onFailure { Log.w(TAG, "Не удалось прочитать подпись приложения", it) }
-            .getOrNull() ?: return false
+            .getOrNull() ?: return SignatureVerdict.UNREADABLE
 
-        val own = installed.signerCertificates()
-        val candidate = archive.signerCertificates()
-
-        if (own.isEmpty() || candidate.isEmpty()) return false
-        return own.any { mine -> candidate.any { other -> mine.contentEquals(other) } }
+        return compareSignatures(installed.signerCertificates(), candidate)
     }
 
     /**
