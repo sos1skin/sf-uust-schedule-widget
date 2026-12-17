@@ -30,6 +30,7 @@ out/
 Thumbs.db
 *.log
 *.hprof
+AGENTS.md
 
 # --- Временные файлы отладки ---
 _*.txt
