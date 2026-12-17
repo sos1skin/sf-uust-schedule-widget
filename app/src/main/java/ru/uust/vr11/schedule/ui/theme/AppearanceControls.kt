@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,11 +43,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import ru.uust.vr11.schedule.ui.CircleIconButton
+import kotlin.math.roundToInt
 import ru.uust.vr11.schedule.ui.SheetHeader
 import ru.uust.vr11.schedule.ui.glass.GlassSubText
 import ru.uust.vr11.schedule.ui.glass.GlassText
@@ -64,8 +67,8 @@ import ru.uust.vr11.schedule.ui.glass.GlassText
  * Раньше все ползунки лежали на одном экране простынёй в несколько экранов, и,
  * дойдя до последнего, пользователь уже не помнил, как выглядел первый. Теперь
  * экран оформления — список пунктов, а каждая группа открывается снизу.
- * Шторка занимает примерно половину высоты: предпросмотр остаётся виден, и
- * результат правки читается сразу.
+ * Шторка сразу открывает список настроек, который можно прокрутить. Высота
+ * ограничена так, чтобы заголовок и кнопка закрытия оставались доступными.
  *
  * @param title название группы
  * @param hint пояснение под названием
@@ -80,12 +83,15 @@ fun SettingsSheet(
     hint: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
     // Закрываем через hide(): шторка должна уехать вниз, а не исчезнуть.
     val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+        scope.launch {
+            sheetState.hide()
+            if (!sheetState.isVisible) onDismiss()
+        }
     }
 
     ModalBottomSheet(
@@ -98,9 +104,8 @@ fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // Половина экрана — ориентир, а не жёсткая высота: длинная
-                // группа дорастает, короткая не оставляет пустоты.
-                .heightIn(min = 240.dp, max = 600.dp)
+                .imePadding()
+                .heightIn(max = 600.dp)
                 .padding(horizontal = 20.dp),
         ) {
             SheetHeader(title = title, hint = hint, onClose = close)
@@ -110,6 +115,7 @@ fun SettingsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -157,10 +163,13 @@ fun GlassSlider(
         }
         Slider(
             value = value.toFloat(),
-            onValueChange = { onChange(it.toInt().coerceIn(range.first, range.last)) },
+            onValueChange = { position ->
+                val next = position.roundToInt().coerceIn(range.first, range.last)
+                if (next != value) onChange(next)
+            },
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = steps,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
         )
     }
 }
@@ -194,6 +203,7 @@ fun GlassSwitchRow(
                 onValueChange = onCheckedChange,
             )
             .semantics(mergeDescendants = true) {}
+            .heightIn(min = 48.dp)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -238,13 +248,14 @@ fun ChoiceChip(
     modifier: Modifier = Modifier,
     role: Role? = null,
 ) {
+    val reduceMotion = LocalMotionPreference.current.reduceMotion
     val background by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             NavBarGraphite
         },
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
         label = "chipBg",
     )
     val color by animateColorAsState(
@@ -253,7 +264,7 @@ fun ChoiceChip(
         } else {
             TextPrimary
         },
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220),
         label = "chipText",
     )
 
@@ -261,7 +272,8 @@ fun ChoiceChip(
     val pressed by interactions.collectIsPressedAsState()
     val press by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (reduceMotion) tween(0) else
+            spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
         label = "chipPress",
     )
 
@@ -286,7 +298,9 @@ fun ChoiceChip(
             )
             // Чип — один элемент: название не должно читаться отдельным фокусом
             // от самой кнопки.
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) {
+                if (role == Role.RadioButton) this.selected = selected
+            }
             // Высота чипа не меньше 52 dp, а не «сколько вышло из текста».
             // С прежними отступами он выходил 50 dp и выглядел мелкой плашкой
             // рядом с крупным заголовком экрана: нажать в него на ходу было
@@ -335,6 +349,9 @@ fun ColorSampleRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(NavBarGraphite)
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClickLabel = "Изменить цвет", onClick = onClick)
+            .semantics(mergeDescendants = true) {}
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -349,13 +366,11 @@ fun ColorSampleRow(
             GlassText(text = label, style = MaterialTheme.typography.bodyMedium)
             GlassSubText(text = argbToHex(color), style = MaterialTheme.typography.labelSmall)
         }
-        CircleIconButton(
-            icon = AppIcon.PENCIL,
-            onClick = onClick,
-            contentDescription = "Изменить цвет: $label",
-            diameter = 32.dp,
-            containerColor = CardGraphite,
-            tint = MaterialTheme.colorScheme.primary,
-        )
+        Box(
+            modifier = Modifier.size(32.dp).background(CardGraphite, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIcon(icon = AppIcon.PENCIL, size = 17.dp, tint = MaterialTheme.colorScheme.primary)
+        }
     }
 }

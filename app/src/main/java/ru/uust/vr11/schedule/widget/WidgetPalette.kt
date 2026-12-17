@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+import ru.uust.vr11.schedule.model.WidgetFinish
 import ru.uust.vr11.schedule.model.WidgetSettings
 import ru.uust.vr11.schedule.model.WidgetTheme
 import ru.uust.vr11.schedule.model.glass.GlassLevel
@@ -47,41 +48,44 @@ data class WidgetPalette(
     val cardBorder: Color = outlineVariant,
     /** Параметры Liquid Glass; `null` — оформление Material 3. */
     val glass: GlassSettings? = null,
+    val smoke: WidgetSmoke? = null,
 ) {
     /** Включён ли стеклянный режим. */
-    val isGlass: Boolean get() = glass != null
+    val isGlass: Boolean get() = glass != null || smoke != null
 }
 
-/** Светлая палитра — читаемая на любых обоях. */
+/** Минимальная плотность под текстом у дымчатой поверхности. */
+data class WidgetSmoke(val readingOpacity: Float)
+
+/** Закреплённые варианты не наследуют оттенки обоев и не навязывают синий. */
 private val LightPalette = WidgetPalette(
-    background = Color(0xFFFDFCFF),
-    surface = Color(0xFFFDFCFF),
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFE7E8EC),
-    onSurfaceVariant = Color(0xFF44474E),
-    primary = Color(0xFF1F6FEB),
+    background = Color(0xFFFAF9F6),
+    surface = Color(0xFFFAF9F6),
+    onSurface = Color(0xFF1A1A18),
+    surfaceVariant = Color(0xFFECEAE4),
+    onSurfaceVariant = Color(0xFF484743),
+    primary = Color(0xFF393832),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD7E4FF),
-    onPrimaryContainer = Color(0xFF001B3D),
-    secondaryContainer = Color(0xFFDCE3F0),
-    onSecondaryContainer = Color(0xFF1A1C1E),
-    outlineVariant = Color(0xFF74777F),
+    primaryContainer = Color(0xFFE2DFD5),
+    onPrimaryContainer = Color(0xFF24231D),
+    secondaryContainer = Color(0xFFEDEAE3),
+    onSecondaryContainer = Color(0xFF30302D),
+    outlineVariant = Color(0xFF74716B),
 )
 
-/** Тёмная палитра. */
 private val DarkPalette = WidgetPalette(
-    background = Color(0xFF16181C),
-    surface = Color(0xFF16181C),
-    onSurface = Color(0xFFE3E2E6),
-    surfaceVariant = Color(0xFF2A2D33),
-    onSurfaceVariant = Color(0xFFB6BAC4),
-    primary = Color(0xFFA9C7FF),
-    onPrimary = Color(0xFF003063),
-    primaryContainer = Color(0xFF00468C),
-    onPrimaryContainer = Color(0xFFD7E4FF),
-    secondaryContainer = Color(0xFF3A3F47),
-    onSecondaryContainer = Color(0xFFE3E2E6),
-    outlineVariant = Color(0xFF8E9199),
+    background = Color(0xFF1B1A18),
+    surface = Color(0xFF1B1A18),
+    onSurface = Color(0xFFF4F2ED),
+    surfaceVariant = Color(0xFF36332F),
+    onSurfaceVariant = Color(0xFFCCC8C0),
+    primary = Color(0xFFE3DED2),
+    onPrimary = Color(0xFF2A2822),
+    primaryContainer = Color(0xFF49443E),
+    onPrimaryContainer = Color(0xFFF4F2ED),
+    secondaryContainer = Color(0xFF373530),
+    onSecondaryContainer = Color(0xFFF1EEE5),
+    outlineVariant = Color(0xFF939089),
 )
 
 /** Прозрачность обводки в оформлении Material 3. */
@@ -145,16 +149,16 @@ fun baseWidgetPalette(theme: WidgetTheme, system: WidgetPalette): WidgetPalette 
 /**
  * Накладывает прозрачность и оформление на базовую палитру.
  *
- * Чистая функция — её использует и сам виджет, и превью настроек, поэтому
- * миниатюра в приложении не может разойтись с виджетом по цветам.
+ * Общие исходные цвета для виджета и миниатюры. Полупрозрачные слои
+ * смешиваются с той подложкой, над которой их отображает хост.
  */
 fun paletteWithAppearance(
     base: WidgetPalette,
     settings: WidgetSettings,
     glass: GlassSettings? = null,
 ): WidgetPalette {
-    // Liquid Glass задаёт прозрачность и оттенок сам: его значения приоритетнее
-    // ползунка Material 3, иначе виджет не совпадёт с приложением.
+    if (settings.finish == WidgetFinish.FROSTED_SMOKE) return base.toSmokePalette(settings)
+    // Liquid Glass добавляет настройки материала к плотности виджета.
     if (glass != null) return base.toGlassPalette(settings, glass)
 
     val alpha = settings.opacityFactor
@@ -163,6 +167,38 @@ fun paletteWithAppearance(
         cardFill = base.surfaceVariant.copy(alpha = 0.6f),
         cardBorder = base.outlineVariant.copy(alpha = M3_BORDER_ALPHA),
         glass = null,
+    )
+}
+
+/** Neutral smoke over the real background; never samples the user's wallpaper. */
+private fun WidgetPalette.toSmokePalette(settings: WidgetSettings): WidgetPalette {
+    val dark = luminance(onSurface) > 0.5f
+    val density = settings.smokeOpacity.coerceIn(20, 100) / 100f
+    // Даже при 20% текст остаётся на мягкой защитной дымке. Пустые зоны
+    // используют выбранную плотность и заметнее пропускают реальные обои.
+    val reading = maxOf(density, 0.59f + 0.20f * density)
+    val neutral = if (dark) Color(0xFF171613) else Color(0xFFF5F4F0)
+    val ink = if (dark) Color(0xFFFBFAF7) else Color(0xFF181815)
+    val secondaryInk = if (dark) Color(0xFFF0EDE7) else Color(0xFF292821)
+    val chip = if (dark) Color(0xFF2E2B27) else Color(0xFFE6E3DE)
+    return copy(
+        background = neutral.copy(alpha = density),
+        surface = neutral.copy(alpha = reading),
+        onSurface = ink,
+        surfaceVariant = Color.Transparent,
+        onSurfaceVariant = secondaryInk,
+        primary = ink,
+        onPrimary = neutral,
+        primaryContainer = chip,
+        onPrimaryContainer = ink,
+        secondaryContainer = chip,
+        onSecondaryContainer = ink,
+        outlineVariant = if (dark) Color.White.copy(alpha = 0.17f) else Color.White.copy(alpha = 0.28f),
+        muted = secondaryInk,
+        cardFill = Color.Transparent,
+        cardBorder = Color.Transparent,
+        glass = null,
+        smoke = WidgetSmoke(reading),
     )
 }
 
@@ -183,56 +219,47 @@ private fun WidgetPalette.toGlassPalette(
     settings: WidgetSettings,
     glass: GlassSettings,
 ): WidgetPalette {
-    // Прозрачность панели: 100 — совсем прозрачно.
-    //
-    // Нижняя граница — 0,80, и это посчитано, а не выбрано на глаз. Виджет
-    // лежит на обоях, а RemoteViews не размывает фон, поэтому контраст зависит
-    // от картинки под ним. При прежней границе 0,40 на белых обоях подложка
-    // выходила `#B5B7BB`, и светлый текст на ней давал 2,2:1 — виджет
-    // становился нечитаемым именно у тех, у кого светлые обои, то есть у
-    // большинства. 0,80 держит 7,6:1 для основного текста и 4,7:1 для
-    // второстепенного на самом светлом обоях и 15:1 на чёрных.
-    val density = (1f - glass.transparencyFor(GlassLevel.PANEL)) *
-        settings.opacityFactor.coerceIn(0.2f, 1f)
-    val alpha = (0.80f + density * 0.15f).coerceIn(0.80f, 0.95f)
+    // Под RemoteViews нет размытия обоев. Даже при максимальной
+    // прозрачности нейтральная подложка должна отделять текст от обоев.
+    val widgetDensity = ((settings.opacityFactor - 0.2f) / 0.8f).coerceIn(0f, 1f)
+    val glassDensity = 1f - glass.transparencyFor(GlassLevel.PANEL)
+    val alpha = 0.86f + 0.14f * widgetDensity * (0.60f + 0.40f * glassDensity)
 
     val dark = luminance(onSurface) > 0.5f
     val tint = Color(glass.tintFor(GlassLevel.PANEL))
     val tintAmount = (glass.tintAmount * (0.35f + glass.tintSaturation / 100f * 0.45f))
-        .coerceIn(0f, 0.28f)
+        .coerceIn(0f, 0.12f)
     val highlightColor = Color(glass.lightColor)
 
     // Подложка почти нейтральная: тёмное стекло — чуть светлее чёрного, светлое —
     // чуть плотнее белого. Оттенок материала добавляет только характер.
-    val surfaceBase = if (dark) Color(0xFF1B1E25) else Color(0xFFF8FAFF)
+    val surfaceBase = if (dark) Color(0xFF1D1C19) else Color(0xFFFAF8F3)
     val blended = blend(surfaceBase, tint, tintAmount)
 
     // Кромка одна: белая с прозрачностью из настроек, но не ярче 45 % — иначе
     // на тёмных обоях она читается как рамка, а не как край стекла.
-    val borderAlpha = (0.12f + glass.borderOpacity / 100f * 0.33f).coerceIn(0.05f, 0.45f)
+    val borderAlpha = (glass.borderOpacity / 100f).coerceIn(0f, 1f) * 0.45f
 
+    val ink = if (dark) Color(0xFFFAF8F3) else Color(0xFF211F1B)
+    val secondaryInk = if (dark) Color(0xFFE8E4DA) else Color(0xFF49463F)
+    val accent = if (dark) Color(0xFFFAF8F3) else Color(0xFF393731)
+    val accentInk = if (dark) Color(0xFF211F1B) else Color(0xFFFAF8F3)
+
+    // Не наследуем динамические Material You роли в режиме стекла.
     return copy(
         background = blended.copy(alpha = alpha),
         surface = blended,
-        // Внутренние карточки светлее подложки ровно настолько, чтобы отделиться.
-        cardFill = if (dark) {
-            Color.White.copy(alpha = 0.10f)
-        } else {
-            Color.White.copy(alpha = 0.55f)
-        },
-        onSurface = if (dark) Color(0xFFEDF0F6) else Color(0xFF11151C),
-        // Второстепенный текст в стекле светлее, чем в Material 3, и это не
-        // вкусовое решение. Виджет лежит на обоях, которые мы не контролируем:
-        // на белых обоях подложка получается `#3D4046`, а внутренняя карточка
-        // поверх неё — `#4D4F55`. Прежний `#B8BFCB` давал на ней 4,4:1, то есть
-        // впритык и ниже порога. `#CED3DB` держит 5,5:1 на карточке и 5,4:1 на
-        // подложке в самом худшем случае и остаётся заметно тише основного
-        // текста (9,1:1).
-        onSurfaceVariant = if (dark) Color(0xFFCED3DB) else Color(0xFF4A5464),
-        muted = if (dark) Color(0xFFCED3DB) else Color(0xFF7A8494),
-        primary = blend(primary, tint, tintAmount * 0.3f),
-        primaryContainer = blend(primaryContainer, tint, tintAmount * 0.4f),
-        secondaryContainer = blend(secondaryContainer, tint, tintAmount * 0.3f),
+        surfaceVariant = if (dark) Color(0xFF36342F) else Color(0xFFEDEAE3),
+        onSurface = ink,
+        onSurfaceVariant = secondaryInk,
+        muted = secondaryInk,
+        primary = accent,
+        onPrimary = accentInk,
+        primaryContainer = if (dark) Color(0xFF49463F) else Color(0xFFE9E5DC),
+        onPrimaryContainer = ink,
+        secondaryContainer = if (dark) Color(0xFF3B3832) else Color(0xFFF1EEE7),
+        onSecondaryContainer = ink,
+        cardFill = if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF211F1B).copy(alpha = 0.035f),
         outlineVariant = highlightColor.copy(alpha = borderAlpha),
         cardBorder = Color.Transparent,
         highlight = highlightColor,
@@ -267,19 +294,17 @@ private fun luminance(color: Color): Float =
  * теме виджета «как в системе» показывал не то, что окажется на обоях: другой
  * акцент, другой фон, другая подложка.
  *
- * Здесь читаются ровно те же ресурсы, поэтому расхождение невозможно по
- * построению: и виджет, и превью вызывают эту функцию.
+ * Виджет и превью читают одинаковые ресурсы для одной конфигурации.
  *
  * @param dark нужен ли тёмный вариант. Передаётся явно, а не берётся из
  *   конфигурации: на экране оформления схему предпросмотра можно переключить
  *   независимо от системной, и она должна соблюдаться.
  */
 private fun systemWidgetPalette(context: Context, dark: Boolean): WidgetPalette {
-    // До Android 12 системных ролей Material You не существует. Glance в этом
-    // случае берёт собственные константы из своих `values`/`values-night` —
-    // повторяем их, иначе на старых версиях виджет и превью разошлись бы.
+    // Android до 12 не публикует роли Material You. Для обеих поверхностей
+    // берём ту же нейтральную схему, что и при закреплении светлой или тёмной.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-        return if (dark) GlanceBaselineDark else GlanceBaselineLight
+        return if (dark) DarkPalette else LightPalette
     }
 
     // День и ночь различаются не квалификатором конфигурации, а самим
@@ -316,38 +341,3 @@ private fun Int.orNight(dark: Boolean, night: Int): Int = if (dark) night else t
 private fun isNightMode(context: Context): Boolean =
     (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
-
-/**
- * Базовые цвета Material 3 на Android ниже 12 — те же, что Glance держит в
- * собственных ресурсах. Повторяются здесь потому, что `system_*` появились
- * только в API 31.
- */
-private val GlanceBaselineLight = WidgetPalette(
-    background = Color(0xFFE0F3FF),
-    surface = Color(0xFFFFFBFE),
-    onSurface = Color(0xFF1C1B1F),
-    surfaceVariant = Color(0xFFE7E0EC),
-    onSurfaceVariant = Color(0xFF49454F),
-    primary = Color(0xFF6750A4),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFEADDFF),
-    onPrimaryContainer = Color(0xFF21005D),
-    secondaryContainer = Color(0xFFE8DEF8),
-    onSecondaryContainer = Color(0xFF1D192B),
-    outlineVariant = Color(0xFF79747E),
-)
-
-private val GlanceBaselineDark = WidgetPalette(
-    background = Color(0xFF20333D),
-    surface = Color(0xFF1C1B1F),
-    onSurface = Color(0xFFE6E1E5),
-    surfaceVariant = Color(0xFF49454F),
-    onSurfaceVariant = Color(0xFFCAC4D0),
-    primary = Color(0xFFD0BCFF),
-    onPrimary = Color(0xFF381E72),
-    primaryContainer = Color(0xFF4F378B),
-    onPrimaryContainer = Color(0xFFEADDFF),
-    secondaryContainer = Color(0xFF4A4458),
-    onSecondaryContainer = Color(0xFFE8DEF8),
-    outlineVariant = Color(0xFF938F99),
-)

@@ -6,7 +6,7 @@ import ru.uust.vr11.schedule.model.glass.GlassSettings
 
 /** Какое оформление сейчас активно. */
 enum class AppThemeMode {
-    /** Существующее оформление приложения. Значение по умолчанию. */
+    /** Тональное оформление Material 3. */
     MATERIAL3,
 
     /** Новое оформление Liquid Glass. */
@@ -23,15 +23,14 @@ enum class AppThemeMode {
 /**
  * Полная модель оформления приложения.
  *
- * @param mode активная тема; по умолчанию Material 3, чтобы обновление не
- *   меняло интерфейс у существующих пользователей
+ * @param mode активная тема; Liquid Glass для новых установок
  * @param glass текущие «живые» параметры стекла — именно они участвуют в отрисовке
  * @param activeProfileId профиль, из которого пришли текущие параметры; после
  *   ручной правки ползунком он остаётся, но параметры с ним уже расходятся
  * @param profiles все профили: четыре встроенных плюс пользовательские
  */
 data class ThemeSettings(
-    val mode: AppThemeMode = AppThemeMode.MATERIAL3,
+    val mode: AppThemeMode = AppThemeMode.LIQUID_GLASS,
     val glass: GlassSettings = GlassPresets.Crystal,
     val activeProfileId: String = GlassPresets.defaultProfile.id,
     val profiles: List<GlassProfile> = GlassPresets.builtIn,
@@ -85,6 +84,12 @@ data class ThemeSettings(
             glass = glass.clamped(),
         )
     }
+
+    /** Быстрый пресет опирается на исходный заводской профиль своего материала. */
+    fun applyingQuickPreset(preset: GlassPresets.QuickPreset): ThemeSettings = copy(
+        glass = preset.settings.clamped(),
+        activeProfileId = GlassPresets.idFor(preset.settings.material),
+    )
 
     fun profileById(id: String): GlassProfile? = profiles.firstOrNull { it.id == id }
 

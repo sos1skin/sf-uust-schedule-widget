@@ -10,4 +10,6 @@ data class Faculty(
 data class Group(
     val id: Int,
     val name: String,
+    /** Серверный идентификатор, если источник использует строковые ID. */
+    val sourceKey: String = id.toString(),
 )

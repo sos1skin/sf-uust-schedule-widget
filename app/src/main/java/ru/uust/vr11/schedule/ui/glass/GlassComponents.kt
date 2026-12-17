@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LocalContentColor
@@ -39,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,7 +57,6 @@ import ru.uust.vr11.schedule.ui.theme.TextPrimary
 import ru.uust.vr11.schedule.ui.theme.TextSecondary
 import ru.uust.vr11.schedule.ui.theme.glass
 import ru.uust.vr11.schedule.ui.theme.readableMuted
-import ru.uust.vr11.schedule.ui.theme.readableOn
 import ru.uust.vr11.schedule.ui.theme.rememberBackdropOffset
 import ru.uust.vr11.schedule.ui.theme.trackBackdrop
 
@@ -87,7 +89,7 @@ private fun GlassBox(
     val offset = rememberBackdropOffset()
     val corner = cornerOverride ?: glass.cornerFor(level)
     val shape = RoundedCornerShape(corner)
-    val paint = glass.paintFor(level, backdrop.backdrop)
+    val paint = glass.paintFor(level, backdrop)
 
     val highlight = accentColor ?: if (selected) MaterialTheme.colorScheme.primary else null
 
@@ -109,8 +111,8 @@ private fun GlassBox(
 /**
  * Карточка: занятие в расписании, строка списка, любая плитка.
  *
- * В Material 3 — тёмно-графитовая поверхность `#161618` со скруглением 24 dp,
- * в Liquid Glass — стеклянная поверхность уровня [GlassLevel.CARD].
+ * В Material 3 — поверхность карточек учебного журнала, в Liquid Glass —
+ * стеклянная поверхность уровня [GlassLevel.CARD].
  * Сигнатура одна, поэтому экраны не ветвятся по теме.
  *
  * @param cornerOverride своё скругление: у карточек пар оно меньше общего
@@ -183,7 +185,7 @@ fun GlassPanel(
     val backdrop = LocalGlassBackdrop.current
     val offset = rememberBackdropOffset()
     val shape = RoundedCornerShape(glass.cornerFor(GlassLevel.PANEL))
-    val paint = glass.paintFor(GlassLevel.PANEL, backdrop.backdrop)
+    val paint = glass.paintFor(GlassLevel.PANEL, backdrop)
 
     Column(
         modifier = modifier
@@ -198,11 +200,11 @@ fun GlassPanel(
 /**
  * Кнопка.
  *
- * В Material 3 — `TextButton` или `Button`, в Liquid Glass — стеклянная
- * поверхность уровня [GlassLevel.BUTTON]. Нажатие усиливает блик стекла:
- * содержимое не смещается, перерисовок не прибавляется.
+ * Второстепенное действие может лежать на прозрачном стекле. Основное всегда
+ * получает сплошную заливку: блики и пользовательская прозрачность не должны
+ * менять читаемость его подписи.
  *
- * @param primary акцентная кнопка: блик окрашивается в цвет темы
+ * @param primary основное действие с системным акцентом
  */
 @Composable
 fun GlassButton(
@@ -217,25 +219,29 @@ fun GlassButton(
 ) {
     val glass = AppGlassTheme.current
 
+    val colors = MaterialTheme.colorScheme
+    if (primary) {
+        Button(
+            onClick = onClick,
+            modifier = modifier.heightIn(min = 48.dp),
+            enabled = enabled,
+            shape = shape ?: RoundedCornerShape(glass?.cornerFor(GlassLevel.BUTTON) ?: 14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
+            ),
+            contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = verticalPadding),
+            content = content,
+        )
+        return
+    }
     if (glass == null) {
-        if (primary) {
-            Button(
-                onClick = onClick,
-                // Высота — не меньше 48 dp и в Material 3: кнопка, которую
-                // нельзя уверенно нажать, одинаково плоха в обеих темах.
-                modifier = modifier.heightIn(min = 48.dp),
-                enabled = enabled,
-                shape = shape ?: RoundedCornerShape(12.dp),
-                content = content,
-            )
-        } else {
-            TextButton(
-                onClick = onClick,
-                modifier = modifier.heightIn(min = 48.dp),
-                enabled = enabled,
-                content = content,
-            )
-        }
+        TextButton(
+            onClick = onClick,
+            modifier = modifier.heightIn(min = 48.dp),
+            enabled = enabled,
+            content = content,
+        )
         return
     }
 
@@ -252,24 +258,9 @@ fun GlassButton(
         label = "glassButtonPress",
     )
 
-    val base = if (primary) MaterialTheme.colorScheme.primary else Color(glass.settings.lightColor)
-    // Нажатие усиливает блик, а не геометрию: дешевле и ощущается так же чётко.
-    val highlight = base.copy(alpha = (0.35f + press * 0.65f).coerceIn(0f, 1f))
-
-    // Тело окрашивается только у акцентной кнопки. У обычной блик растушёвывается
-    // по кромке и верхней грани, а сама пластина остаётся стеклянной: иначе
-    // кнопка «Обновить» выглядела бы белой заливкой поверх стекла.
-    val body = if (primary) base else null
-
-    val paint = glass.paintFor(GlassLevel.BUTTON, backdrop.backdrop)
-
-    // Цвет подписи задаётся здесь, а не наследуется. В стеклянной теме корневой
-    // `LocalContentColor` остаётся чёрным (фон приложения прозрачный, и
-    // `contentColorFor` не находит цвета), из-за чего обычная кнопка рисовала
-    // почти чёрный текст на тёмном стекле — «Сбросить оформление» выглядела
-    // выключенной. Акцентная кнопка держит контрастную подпись: она считается
-    // от цвета заливки, потому что акцент задаёт пользователь.
-    val labelColor = if (primary) glassOnAccent() else glassContentColor()
+    val highlight = Color(glass.settings.lightColor).copy(alpha = 0.35f + press * 0.65f)
+    val paint = glass.paintFor(GlassLevel.BUTTON, backdrop)
+    val labelColor = colors.onSurface
 
     CompositionLocalProvider(LocalContentColor provides labelColor) {
         Row(
@@ -281,12 +272,12 @@ fun GlassButton(
                     shape = actualShape,
                     offset = offset,
                     highlightTint = highlight,
-                    bodyTint = body,
                 )
                 .clickable(
                     enabled = enabled,
                     interactionSource = interaction,
                     indication = null,
+                    role = Role.Button,
                     onClick = onClick,
                 )
                 // Минимум 48 dp по высоте: с прежними отступами кнопка выходила
@@ -341,7 +332,7 @@ fun GlassDialog(
         val backdrop = LocalGlassBackdrop.current
         val offset = rememberBackdropOffset()
         val shape = RoundedCornerShape(glass.cornerFor(GlassLevel.DIALOG))
-        val paint = glass.paintFor(GlassLevel.DIALOG, backdrop.backdrop)
+        val paint = glass.paintFor(GlassLevel.DIALOG, backdrop)
 
         Box(
             modifier = Modifier
@@ -432,19 +423,6 @@ private fun glassMutedColor(): Color {
  */
 @Composable
 internal fun glassContentColor(): Color = MaterialTheme.colorScheme.onSurface
-
-/**
- * Подпись для акцентной заливки.
- *
- * Цвет кнопки приходит из схемы, а схема выводится из оттенка, который выбрал
- * пользователь. Поэтому подпись считается от фактической заливки, а не берётся
- * белой: на светлом акценте (жёлтый, зелёный) белый давал 2,2:1.
- */
-@Composable
-internal fun glassOnAccent(): Color {
-    val accent = MaterialTheme.colorScheme.primary
-    return readableOn(accent)
-}
 
 /**
  * Текст с цветом, читаемым и на стекле, и в Material 3.

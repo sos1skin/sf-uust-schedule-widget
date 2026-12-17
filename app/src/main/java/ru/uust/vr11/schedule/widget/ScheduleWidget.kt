@@ -1,7 +1,10 @@
 package ru.uust.vr11.schedule.widget
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -10,15 +13,20 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityWithIntent
 import androidx.glance.appwidget.provideContent
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import ru.uust.vr11.schedule.MainActivity
-import ru.uust.vr11.schedule.data.ScheduleRepository
+import ru.uust.vr11.schedule.data.ActiveScheduleSource
+import ru.uust.vr11.schedule.data.ScheduleMode
 import ru.uust.vr11.schedule.data.SettingsStore
+import ru.uust.vr11.schedule.widget.teacher.buildTeacherWidgetState
 
-/**
- * Сам виджет. Группа берётся из DataStore, расписание — из локального кэша,
- * поэтому первый кадр рисуется мгновенно и без интернета.
- */
+/** Первый кадр виджета использует настройки и кэш выбранного источника, а не сеть. */
 class ScheduleWidget : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Responsive(
@@ -44,53 +52,71 @@ class ScheduleWidget : GlanceAppWidget() {
         ),
     )
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repository = ScheduleRepository(context)
+    override suspend fun provideGlance(context: Context, id: GlanceId): Unit = coroutineScope {
+        val source = ActiveScheduleSource(context)
         val store = SettingsStore(context)
+        val revision = WidgetUpdater.revision
+        val initialRevision = revision.value
+        val initial = loadPresentation(context, source, store)
+        // update() не перезапускает уже активную сессию Glance. Подписка
+        // перечитывает кэш и режим там же, в том числе на границе пары.
+        val presentations = revision.dropWhile { it == initialRevision }
+            .map { loadPresentation(context, source, store) }
+            .stateIn(this, SharingStarted.WhileSubscribed(), initial)
+
+        provideContent {
+            val presentation by presentations.collectAsState()
+            val openApp = if (presentation.state.teacherMode) openTeacherAction(context) else chooseGroupAction()
+            ScheduleWidgetContent(
+                state = presentation.state,
+                refreshAction = refreshAction(),
+                chooseGroupAction = openApp,
+                context = context,
+                glass = presentation.appearance.glass,
+                openAppAction = openApp,
+            )
+        }
+    }
+
+    private suspend fun loadPresentation(
+        context: Context,
+        source: ActiveScheduleSource,
+        store: SettingsStore,
+    ): WidgetPresentation {
         val settings = store.widgetSettingsOnce()
         // Оформление читается из того же DataStore, что и тема приложения:
         // виджет и приложение не могут разойтись.
         val appearance = resolveWidgetAppearance(store.themeSettingsOnce())
-        val group = repository.selectedGroup()
+        val snapshot = source.loadCached()
+        val teacherMode = snapshot.mode == ScheduleMode.TEACHER
 
-        val state: WidgetUiState
-        if (group == null) {
-            // Группа не выбрана — показываем кнопку перехода на главный экран.
-            state = WidgetUiState.noGroup(settings)
-            // Обновлять по расписанию нечего — снимаем возможный будильник.
-            LessonAlarmScheduler.scheduleNext(context, null)
-        } else {
-            val cached = repository.loadCached()?.takeIf { it.groupId == group.id }
-
-            // Кэша нет или он устарел — просим фоновую загрузку, не блокируя отрисовку.
-            if (cached == null || repository.isStale(cached)) {
-                ScheduleUpdateWorker.enqueueOnce(context)
-            }
-            state = buildWidgetState(group.name, cached, settings)
-
-            // Точное локальное обновление: каждая отрисовка заново ставит будильник
-            // на ближайшую границу пары, поэтому виджет переключается сразу после
-            // звонка, а не ждёт WorkManager. Сети в этот момент не нужно.
-            LessonAlarmScheduler.scheduleNext(context, cached)
+        if (snapshot.stale) {
+            ScheduleUpdateWorker.enqueueOnce(context, keepExisting = teacherMode)
+        }
+        val state = when {
+            teacherMode -> buildTeacherWidgetState(snapshot, settings)
+            !snapshot.hasSelection -> WidgetUiState.noGroup(settings)
+            else -> buildWidgetState(snapshot.name, snapshot.data, settings)
         }
 
-        provideContent {
-            ScheduleWidgetContent(
-                state = state,
-                refreshAction = refreshAction(),
-                chooseGroupAction = chooseGroupAction(),
-                context = context,
-                glass = appearance.glass,
-                // Нажатие в любом месте открывает приложение: виджет — ярлык на
-                // расписание, а не только кнопка выбора группы.
-                openAppAction = chooseGroupAction(),
-            )
-        }
+        // Один будильник на активное расписание, без изменения логики звонков.
+        LessonAlarmScheduler.scheduleNext(context, snapshot.data)
+
+        return WidgetPresentation(state, appearance)
     }
+
+    private data class WidgetPresentation(val state: WidgetUiState, val appearance: WidgetAppearance)
 
     @Composable
     private fun refreshAction(): Action = actionRunCallback<RefreshAction>()
 
     @Composable
     private fun chooseGroupAction(): Action = actionStartActivity<MainActivity>()
+
+    @Composable
+    private fun openTeacherAction(context: Context): Action = actionStartActivityWithIntent(
+        Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_TEACHER_SCHEDULE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    )
 }

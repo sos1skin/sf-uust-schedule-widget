@@ -30,12 +30,12 @@ class ThemeStoreTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun `fresh install gets material 3 without any saved record`() = runBlocking {
+    fun `fresh install gets Liquid Glass without any saved record`() = runBlocking {
         val store = SettingsStore(context)
 
         val theme = store.themeSettingsOnce()
 
-        assertEquals(AppThemeMode.MATERIAL3, theme.mode)
+        assertEquals(AppThemeMode.LIQUID_GLASS, theme.mode)
         assertEquals(GlassPresets.Crystal, theme.glass)
     }
 
@@ -103,7 +103,7 @@ class ThemeStoreTest {
     }
 
     @Test
-    fun `corrupted record falls back to material 3`() = runBlocking {
+    fun `saving the default retains Liquid Glass`() = runBlocking {
         val store = SettingsStore(context)
         store.saveThemeSettings(ThemeSettings.Default)
 
@@ -111,6 +111,54 @@ class ThemeStoreTest {
 
         // Запись всегда валидна после сохранения: разбор идёт через ThemeJson.
         assertTrue(restored.profiles.size >= 4)
-        assertEquals(AppThemeMode.MATERIAL3, restored.mode)
+        assertEquals(AppThemeMode.LIQUID_GLASS, restored.mode)
+    }
+
+    @Test
+    fun customProfileRestoreAndRemovalSurviveRoundTrip() = runBlocking {
+        val store = SettingsStore(context)
+        val saved = GlassPresets.Crystal.copy(panelTransparency = 41)
+        val working = saved.copy(panelTransparency = 17)
+        val profileId = "custom-appearance-round-trip"
+        val theme = ThemeSettings.Default.withGlass(saved)
+            .withNewProfile(profileId, "Мой вариант")
+            .applyingProfile(profileId)
+            .renamingProfile(profileId, "Мой журнал")
+            .withGlass(working)
+        store.saveThemeSettings(theme)
+
+        val draft = store.themeSettingsOnce()
+        assertEquals("Мой журнал", draft.activeProfile?.name)
+        assertEquals(17, draft.glass.panelTransparency)
+        assertEquals(41, draft.activeProfile?.settings?.panelTransparency)
+
+        store.updateThemeSettings { it.restoringProfile(profileId) }
+        val restored = store.themeSettingsOnce()
+        assertEquals(41, restored.glass.panelTransparency)
+
+        store.updateThemeSettings { it.removingProfile(profileId) }
+        val removed = store.themeSettingsOnce()
+        assertTrue(removed.customProfiles.none { it.id == profileId })
+        assertEquals(41, removed.glass.panelTransparency)
+        assertEquals(GlassPresets.defaultProfile.id, removed.activeProfileId)
+    }
+
+    @Test
+    fun quickPresetPersistsMaterialAndActiveProfileTogether() = runBlocking {
+        val store = SettingsStore(context)
+        store.saveThemeSettings(ThemeSettings.Default.applyingProfile("prism"))
+        val frosted = GlassPresets.quick.first { it.id == "frosted" }
+        store.updateThemeSettings { it.applyingQuickPreset(frosted) }
+        val restored = SettingsStore(context).themeSettingsOnce()
+        assertEquals("frosted", restored.activeProfileId)
+        assertEquals(GlassPresets.Frosted, restored.glass)
+        assertTrue(!restored.activeProfileModified)
+
+        val darkGloss = GlassPresets.quick.first { it.id == "dark-gloss" }
+        store.updateThemeSettings { it.applyingQuickPreset(darkGloss) }
+        val gloss = SettingsStore(context).themeSettingsOnce()
+        assertEquals("crystal", gloss.activeProfileId)
+        assertEquals(GlassPresets.DarkGloss, gloss.glass)
+        assertTrue(gloss.activeProfileModified)
     }
 }

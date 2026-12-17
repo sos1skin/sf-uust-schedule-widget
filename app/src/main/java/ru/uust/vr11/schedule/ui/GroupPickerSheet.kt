@@ -3,6 +3,7 @@ package ru.uust.vr11.schedule.ui
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,12 +48,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import ru.uust.vr11.schedule.model.Campus
 import ru.uust.vr11.schedule.model.Faculty
 import ru.uust.vr11.schedule.model.Group
 import ru.uust.vr11.schedule.ui.glass.GlassCard
 import ru.uust.vr11.schedule.ui.glass.GlassSubText
 import ru.uust.vr11.schedule.ui.theme.AppIcon
-import ru.uust.vr11.schedule.ui.theme.CardGraphite
 import ru.uust.vr11.schedule.ui.theme.CardCorner
 import ru.uust.vr11.schedule.ui.theme.TextPrimary
 import ru.uust.vr11.schedule.ui.theme.TextSecondary
@@ -104,7 +105,7 @@ fun GroupPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CardGraphite,
+        containerColor = MaterialTheme.colorScheme.surface,
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
         shape = RoundedCornerShape(topStart = CardCorner, topEnd = CardCorner),
     ) {
@@ -119,7 +120,9 @@ fun GroupPickerSheet(
         ) {
             SheetHeader(
                 title = "Выбор группы",
-                hint = "Факультет, затем группа",
+                hint = if (state.campus == Campus.NEFTEKAMSK) {
+                    "В списке группы с опубликованным временем пар"
+                } else "Сначала выберите факультет, затем найдите группу",
                 onClose = close,
             )
 
@@ -129,7 +132,8 @@ fun GroupPickerSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .clickable(
                         enabled = state.faculties.isNotEmpty(),
                         role = Role.Button,
@@ -140,17 +144,20 @@ fun GroupPickerSheet(
                     .semantics {
                         stateDescription = if (facultyExpanded) "Список раскрыт" else "Список свёрнут"
                     }
-                    .padding(vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Факультет",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = if (state.campus == Campus.NEFTEKAMSK) "01 · ИСТОЧНИК" else "01 · ФАКУЛЬТЕТ",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextSecondary,
                     )
                     Text(
-                        text = state.selectedFaculty?.name ?: "Выберите факультет",
+                        text = state.selectedFaculty?.name ?: if (state.campus == Campus.NEFTEKAMSK) {
+                            "Показать опубликованные группы"
+                        } else "Выберите факультет",
                         style = MaterialTheme.typography.bodyLarge,
                         color = TextPrimary,
                         maxLines = 2,
@@ -225,13 +232,20 @@ fun GroupPickerSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = listCap),
+                        .heightIn(max = listCap)
+                        .padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(state.faculties, key = { it.id }) { faculty ->
                         val selected = faculty.id == state.selectedFaculty?.id
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                )
                                 .selectable(
                                     selected = selected,
                                     role = Role.RadioButton,
@@ -240,7 +254,7 @@ fun GroupPickerSheet(
                                         onFacultySelected(faculty)
                                     },
                                 )
-                                .padding(vertical = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -248,12 +262,15 @@ fun GroupPickerSheet(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = TextPrimary,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else TextPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (selected) {
-                                AppIcon(icon = AppIcon.CHECK, size = 16.dp, tint = TextPrimary)
+                                AppIcon(
+                                    icon = AppIcon.CHECK, size = 16.dp,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
                             }
                         }
                     }
@@ -261,7 +278,14 @@ fun GroupPickerSheet(
             }
 
             if (state.selectedFaculty != null && !facultyExpanded) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "02 · ГРУППА",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
 
                 OutlinedTextField(
                     value = state.query,
@@ -269,7 +293,7 @@ fun GroupPickerSheet(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text("Поиск группы") },
-                    placeholder = { Text("Например, VR") },
+                    placeholder = { if (state.campus == Campus.STERLITAMAK) Text("Например, VR") },
                 )
 
                 if (state.groupsLoading) {
@@ -294,10 +318,10 @@ fun GroupPickerSheet(
                         .heightIn(max = listCap),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(state.filteredGroups, key = { it.id }) { group ->
+                    items(state.filteredGroups, key = { it.sourceKey }) { group ->
                         GroupRow(
                             group = group,
-                            selected = state.selectedGroup?.id == group.id,
+                            selected = state.selectedGroup?.sourceKey == group.sourceKey,
                             onClick = { onGroupSelected(group) },
                         )
                     }

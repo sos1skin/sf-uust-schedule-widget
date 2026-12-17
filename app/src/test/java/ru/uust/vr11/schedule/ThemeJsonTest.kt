@@ -87,7 +87,7 @@ class ThemeJsonTest {
         val json = JSONObject(ThemeJson.encode(ThemeSettings.Default))
 
         assertEquals(ThemeJson.VERSION, json.getInt("v"))
-        assertEquals("MATERIAL3", json.getString("mode"))
+        assertEquals("LIQUID_GLASS", json.getString("mode"))
     }
 
     @Test
@@ -313,5 +313,40 @@ class ThemeJsonTest {
 
         assertFalse(parsed.glass.blurEnabled)
         assertTrue(parsed.glass.animations)
+    }
+
+    @Test
+    fun legacyCrystalTintMigratesWithoutChangingModeOrGeometry() {
+        val old = GlassPresets.Crystal.copy(
+            tint = 0xFFCFE3FF, cardTint = 0xFFDBE9FF, panelTint = 0xFFC4DCFF,
+            tintSaturation = 18, tintStrength = 14, cardCorner = 7, panelTransparency = 21,
+        )
+        val theme = ThemeSettings(mode = AppThemeMode.MATERIAL3, glass = old)
+        val parsed = ThemeJson.parse(JSONObject(ThemeJson.encode(theme)).put("v", 1).toString())!!
+        assertEquals(AppThemeMode.MATERIAL3, parsed.mode)
+        assertEquals(7, parsed.glass.cardCorner)
+        assertEquals(21, parsed.glass.panelTransparency)
+        assertEquals(GlassPresets.Crystal.tint, parsed.glass.tint)
+        assertEquals(GlassPresets.Crystal.cardTint, parsed.glass.cardTint)
+        assertEquals(GlassPresets.Crystal.panelTint, parsed.glass.panelTint)
+        assertEquals(GlassPresets.Crystal.tintSaturation, parsed.glass.tintSaturation)
+    }
+
+    @Test
+    fun legacyMigrationLeavesEditedAndCustomTintsAlone() {
+        val old = GlassPresets.Prism.copy(
+            tint = 0xFFC6B6FF, cardTint = 0xFFB9D2FF, panelTint = 0xFFD2B6FF,
+            tintSaturation = 30, tintStrength = 26,
+        )
+        val custom = GlassProfile("custom-tint", "Свой", false, old)
+        val theme = ThemeSettings(glass = old, activeProfileId = custom.id, profiles = GlassPresets.builtIn + custom)
+        fun legacy(value: ThemeSettings) =
+            ThemeJson.parse(JSONObject(ThemeJson.encode(value)).put("v", 1).toString())!!
+        assertEquals(old, legacy(theme).glass)
+        assertEquals(old, legacy(theme).activeProfile?.settings)
+        val edited = old.copy(tintStrength = 25)
+        assertEquals(edited, legacy(theme.copy(glass = edited, activeProfileId = "prism")).glass)
+        val explicitCurrent = theme.copy(activeProfileId = "prism")
+        assertEquals(old, ThemeJson.parse(ThemeJson.encode(explicitCurrent))?.glass)
     }
 }

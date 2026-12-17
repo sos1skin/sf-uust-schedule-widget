@@ -2,6 +2,9 @@ package ru.uust.vr11.schedule.widget
 
 import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Принудительное обновление всех экземпляров виджета на рабочем столе.
@@ -11,6 +14,8 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
  * на это же движение.
  */
 object WidgetUpdater {
+    private val redraws = MutableStateFlow(0L)
+    internal val revision = redraws.asStateFlow()
 
     /**
      * Перерисовывает все экземпляры [ScheduleWidget].
@@ -19,6 +24,7 @@ object WidgetUpdater {
      * приложение, если конкретная прошивка не отдала список экземпляров.
      */
     suspend fun updateScheduleWidget(context: Context) {
+        redraws.update { it + 1L }
         val appContext = context.applicationContext
         val manager = GlanceAppWidgetManager(appContext)
         val widget = ScheduleWidget()

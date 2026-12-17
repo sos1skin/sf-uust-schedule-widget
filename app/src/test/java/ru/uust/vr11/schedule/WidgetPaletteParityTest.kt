@@ -2,10 +2,12 @@ package ru.uust.vr11.schedule
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -14,6 +16,7 @@ import ru.uust.vr11.schedule.model.WidgetSettings
 import ru.uust.vr11.schedule.model.WidgetTheme
 import ru.uust.vr11.schedule.model.glass.GlassPresets
 import ru.uust.vr11.schedule.widget.WidgetPalette
+import ru.uust.vr11.schedule.widget.paletteWithAppearance
 import ru.uust.vr11.schedule.widget.widgetPalette
 import ru.uust.vr11.schedule.widget.widgetPaletteForPreview
 
@@ -162,6 +165,54 @@ class WidgetPaletteParityTest {
             val palette = widgetPaletteForPreview(settings, context, dark = dark, glass = null)
             assertReadable(palette.onSurface, palette.background, dark)
             assertReadable(palette.onSurfaceVariant, palette.background, dark)
+        }
+    }
+
+    @Test
+    fun factoryGlassDoesNotInheritBlueAndStaysReadable() {
+        val settings = WidgetSettings(theme = WidgetTheme.SYSTEM, backgroundOpacity = 20)
+        val materials = GlassPresets.builtIn.map { it.settings } + GlassPresets.DarkGloss + listOf(
+            GlassPresets.Crystal.copy(tint = 0xFFFFFFFF, cardTint = 0xFFFFFFFF, panelTint = 0xFFFFFFFF,
+                tintStrength = 100, tintSaturation = 100, panelTransparency = 100),
+            GlassPresets.Crystal.copy(tint = 0xFF000000, cardTint = 0xFF000000, panelTint = 0xFF000000,
+                tintStrength = 100, tintSaturation = 100, panelTransparency = 100),
+        )
+        for (dark in listOf(false, true)) {
+            val base = widgetPaletteForPreview(settings, context, dark, glass = null)
+            val blue = base.copy(
+                primary = Color.Blue, primaryContainer = Color.Blue, onPrimary = Color.Blue,
+                onPrimaryContainer = Color.Blue, secondaryContainer = Color.Blue,
+                onSecondaryContainer = Color.Blue, surfaceVariant = Color.Blue,
+            )
+            for (glass in materials) {
+                val palette = paletteWithAppearance(blue, settings, glass)
+                assertEquals(paletteWithAppearance(base, settings, glass), palette)
+                assertTrue(palette.background.red >= palette.background.blue)
+                assertTrue(palette.primary.red >= palette.primary.blue)
+                val wallpaper = if (dark) Color.White else Color.Black
+                val panel = palette.background.compositeOver(wallpaper)
+                val card = palette.cardFill.compositeOver(panel)
+                for (surface in listOf(panel, card)) {
+                    assertTrue(contrast(palette.onSurface, surface) >= 4.5f)
+                    assertTrue("Secondary contrast: dark=$dark, material=${glass.material}, ratio=${contrast(palette.onSurfaceVariant, surface)}",
+                        contrast(palette.onSurfaceVariant, surface) >= 4.5f)
+                    assertTrue(contrast(palette.primary, surface) >= 4.5f)
+                }
+                assertTrue(contrast(palette.onPrimaryContainer, palette.primaryContainer) >= 4.5f)
+            }
+        }
+    }
+
+    @Test
+    fun glassDensityControlChangesOpacityWithoutRemovingContrastProtection() {
+        for (dark in listOf(false, true)) {
+            val clear = WidgetSettings(theme = WidgetTheme.SYSTEM, backgroundOpacity = 20)
+            val solid = clear.copy(backgroundOpacity = 100)
+            val glass = GlassPresets.Crystal
+            val transparent = widgetPaletteForPreview(clear, context, dark, glass)
+            val opaque = widgetPaletteForPreview(solid, context, dark, glass)
+            assertTrue(opaque.background.alpha - transparent.background.alpha > 0.08f)
+            assertTrue(transparent.background.alpha >= 0.857f)
         }
     }
 

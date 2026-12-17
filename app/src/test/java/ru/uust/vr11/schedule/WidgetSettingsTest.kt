@@ -3,6 +3,7 @@ package ru.uust.vr11.schedule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.uust.vr11.schedule.model.WidgetFinish
 import ru.uust.vr11.schedule.model.WidgetSettings
 import ru.uust.vr11.schedule.model.WidgetTheme
 
@@ -78,6 +79,17 @@ class WidgetSettingsTest {
         assertEquals(100, defaults.backgroundOpacity)
         assertTrue(defaults.showTeacher)
         assertTrue(!defaults.showLessonNumbers)
+    }
+
+    @Test
+    fun `switching the smoked preset does not overwrite the old opacity`() {
+        val old = WidgetSettings(backgroundOpacity = 80, theme = WidgetTheme.DARK)
+        val smoke = old.copy(finish = WidgetFinish.FROSTED_SMOKE)
+        assertEquals(40, smoke.visibleOpacity)
+        val adjusted = smoke.withVisibleOpacity(47)
+        assertEquals(50, adjusted.visibleOpacity)
+        assertEquals(80, adjusted.backgroundOpacity)
+        assertEquals(80, adjusted.copy(finish = WidgetFinish.APP_THEME).visibleOpacity)
     }
 
     @Test

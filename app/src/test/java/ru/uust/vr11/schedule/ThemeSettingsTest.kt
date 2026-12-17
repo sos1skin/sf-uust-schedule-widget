@@ -23,11 +23,11 @@ import ru.uust.vr11.schedule.model.theme.ThemeSettings
 class ThemeSettingsTest {
 
     @Test
-    fun `default theme is material 3 so update does not change the app`() {
+    fun `default theme is neutral Liquid Glass`() {
         val theme = ThemeSettings.Default
 
-        assertEquals(AppThemeMode.MATERIAL3, theme.mode)
-        assertFalse(theme.isGlass)
+        assertEquals(AppThemeMode.LIQUID_GLASS, theme.mode)
+        assertTrue(theme.isGlass)
         assertEquals(GlassMaterial.CRYSTAL, theme.glass.material)
     }
 

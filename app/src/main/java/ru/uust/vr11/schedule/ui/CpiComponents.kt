@@ -107,7 +107,7 @@ fun CircleIconButton(
     } else {
         val backdrop = LocalGlassBackdrop.current
         val offset = rememberBackdropOffset()
-        val paint = glass.paintFor(GlassLevel.BUTTON, backdrop.backdrop)
+        val paint = glass.paintFor(GlassLevel.BUTTON, backdrop)
         Modifier
             .size(diameter)
             .trackBackdrop(offset, backdrop.rootInRoot)

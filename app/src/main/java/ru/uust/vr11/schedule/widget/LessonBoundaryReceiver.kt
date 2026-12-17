@@ -6,7 +6,7 @@ import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import ru.uust.vr11.schedule.data.ScheduleRepository
+import ru.uust.vr11.schedule.data.ActiveScheduleSource
 
 /**
  * Локальное обновление виджета **без сети**.
@@ -33,13 +33,11 @@ class LessonBoundaryReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                // Только кэш: никаких сетевых запросов.
-                val data = ScheduleRepository(appContext).loadCached()
-
                 WidgetUpdater.updateScheduleWidget(appContext)
 
-                // Перерисовка выставит будильник сама, но после перезагрузки
-                // экземпляров виджета может ещё не быть — ставим явно.
+                // Прочитать кэш активного режима, не запрашивая расписание в сети.
+                // После перезагрузки он может понадобиться ещё до первого provideGlance.
+                val data = ActiveScheduleSource(appContext).loadCached().data
                 LessonAlarmScheduler.scheduleNext(appContext, data)
             } finally {
                 pending.finish()

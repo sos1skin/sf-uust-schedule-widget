@@ -109,7 +109,7 @@ class WidgetGlassRenderTest {
 
     @Test
     fun `material 3 app theme keeps the widget in material 3`() {
-        val appearance = resolveWidgetAppearance(ThemeSettings.Default)
+        val appearance = resolveWidgetAppearance(ThemeSettings.Default.copy(mode = AppThemeMode.MATERIAL3))
 
         assertFalse(appearance.isGlass)
         assertNull(appearance.glass)

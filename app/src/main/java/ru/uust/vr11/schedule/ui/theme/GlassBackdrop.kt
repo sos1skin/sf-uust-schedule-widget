@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import ru.uust.vr11.schedule.model.glass.GlassLevel
 import ru.uust.vr11.schedule.model.glass.GlassSettings
 import kotlin.math.roundToInt
 
@@ -93,6 +94,7 @@ class BlurredBackdrop(
      * @param size размер элемента
      * @param zoom увеличение фрагмента — имитация линзы стекла
      * @param alpha непрозрачность подложки
+     * @param destination положение результата внутри текущего элемента, не в корне экрана
      */
     fun drawSlice(
         drawScope: DrawScope,
@@ -100,6 +102,7 @@ class BlurredBackdrop(
         size: Size,
         zoom: Float,
         alpha: Float,
+        destination: Offset = Offset.Zero,
     ) {
         if (size.width <= 0.5f || size.height <= 0.5f) return
         val bw = bitmap.width
@@ -125,7 +128,9 @@ class BlurredBackdrop(
         )
         if (src.width() <= 0 || src.height() <= 0) return
 
-        dst.set(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
+        // Источник и назначение находятся в разных системах координат.
+        // Картинка выбирается в корне фона, но Canvas уже привязан к элементу.
+        dst.set(destination.x, destination.y, destination.x + size.width, destination.y + size.height)
         paint.alpha = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
 
         drawScope.drawIntoCanvas { canvas ->
@@ -142,12 +147,36 @@ class BlurredBackdrop(
  */
 @Immutable
 data class GlassBackdropFrame(
-    val backdrop: BlurredBackdrop?,
+    val button: BlurredBackdrop?,
+    val panel: BlurredBackdrop?,
+    val dialog: BlurredBackdrop?,
     val rootInRoot: Offset,
     val sizePx: Size,
 ) {
+    fun forLevel(level: GlassLevel): BlurredBackdrop? = when (level) {
+        GlassLevel.BUTTON -> button
+        GlassLevel.PANEL -> panel
+        GlassLevel.DIALOG -> dialog
+        GlassLevel.CARD, GlassLevel.ELEMENT -> null
+    }
+
     companion object {
-        val Empty = GlassBackdropFrame(null, Offset.Zero, Size.Zero)
+        val Empty = GlassBackdropFrame(null, null, null, Offset.Zero, Size.Zero)
+    }
+}
+
+@Immutable
+data class GlassBlurRadii(val button: Int, val panel: Int, val dialog: Int) {
+    companion object {
+        internal fun from(settings: GlassSettings, density: Float): GlassBlurRadii {
+            fun radius(level: GlassLevel): Int =
+                (settings.blurRadiusFor(level) * density / DOWNSCALE).roundToInt()
+            return GlassBlurRadii(
+                button = radius(GlassLevel.BUTTON),
+                panel = radius(GlassLevel.PANEL),
+                dialog = radius(GlassLevel.DIALOG),
+            )
+        }
     }
 }
 
@@ -160,8 +189,8 @@ val LocalGlassBackdrop = staticCompositionLocalOf { GlassBackdropFrame.Empty }
  * Рисует фон приложения и строит его размытую копию. Всё, что находится внутри,
  * видит её через [LocalGlassBackdrop] и берёт фрагмент ровно под собой.
  *
- * @param colors палитра фона
- * @param blurRadiusPx радиус размытия в пикселях; 0 — копия строится без размытия
+ * @param colors палитра фона; null в Material 3, чтобы не менять дерево экрана
+ * @param radii радиусы в пикселях уменьшенной копии фона
  * @param paintBackdrop `false` — фон не рисуется, но размытая копия всё равно
  *   строится. Нужно предпросмотру: он занимает небольшую плитку, а не весь
  *   экран, и заливка фона ровно по её границам давала тёмный прямоугольник с
@@ -169,8 +198,8 @@ val LocalGlassBackdrop = staticCompositionLocalOf { GlassBackdropFrame.Empty }
  */
 @Composable
 fun GlassBackdropHost(
-    colors: GlassBackdropColors,
-    blurRadiusPx: Float,
+    colors: GlassBackdropColors?,
+    radii: GlassBlurRadii,
     modifier: Modifier = Modifier,
     paintBackdrop: Boolean = true,
     content: @Composable () -> Unit,
@@ -178,8 +207,16 @@ fun GlassBackdropHost(
     var sizePx by remember { mutableStateOf(Size.Zero) }
     var rootPos by remember { mutableStateOf(Offset.Zero) }
 
-    val backdrop = remember(colors, sizePx, blurRadiusPx) {
-        buildBlurredBackdrop(colors, sizePx, blurRadiusPx)
+    val source = remember(colors, sizePx) { colors?.let { buildBackdrop(it, sizePx) } }
+    val button = remember(source, radii.button) { source?.withRadius(radii.button) }
+    // Совпадающие радиусы используют один буфер; изменение одного ползунка
+    // не переразмывает остальные роли с независимыми радиусами.
+    val panel = if (radii.panel == radii.button) button else
+        remember(source, radii.panel) { source?.withRadius(radii.panel) }
+    val dialog = when (radii.dialog) {
+        radii.button -> button
+        radii.panel -> panel
+        else -> remember(source, radii.dialog) { source?.withRadius(radii.dialog) }
     }
 
     Box(
@@ -190,11 +227,11 @@ fun GlassBackdropHost(
                 rootPos = it.positionInRoot()
             }
             .then(
-                if (paintBackdrop) Modifier.drawBehind { drawBackdrop(colors) } else Modifier,
+                if (colors != null && paintBackdrop) Modifier.drawBehind { drawBackdrop(colors) } else Modifier,
             ),
     ) {
         CompositionLocalProvider(
-            LocalGlassBackdrop provides GlassBackdropFrame(backdrop, rootPos, sizePx),
+            LocalGlassBackdrop provides GlassBackdropFrame(button, panel, dialog, rootPos, sizePx),
         ) {
             content()
         }
@@ -245,17 +282,14 @@ fun DrawScope.drawBackdrop(colors: GlassBackdropColors) {
 }
 
 /**
- * Строит уменьшенную и размытую копию фона.
+ * Строит общую уменьшенную копию фона.
  *
  * Работает на всех версиях от Android 8 и не зависит от поддержки эффектов
- * конкретной прошивкой: сначала уменьшение в [DOWNSCALE] раз, затем несколько
- * проходов box blur по пиксельному массиву. На маленькой копии это стоит
- * единицы миллисекунд и происходит только при смене размера или палитры.
+ * конкретной прошивкой. Размытие рабочих копий не меняет этот буфер.
  */
-private fun buildBlurredBackdrop(
+private fun buildBackdrop(
     colors: GlassBackdropColors,
     sizePx: Size,
-    radiusPx: Float,
 ): BlurredBackdrop? {
     if (sizePx.width <= 0f || sizePx.height <= 0f) return null
 
@@ -297,11 +331,16 @@ private fun buildBlurredBackdrop(
             canvas.drawCircle(blob.x * w, blob.y * h, radius, blobPaint)
         }
 
-        // Радиус задан в пикселях экрана — переводим в масштаб копии.
-        val radiusInCopy = (radiusPx / scale).roundToInt()
-        if (radiusInCopy > 0) boxBlurInPlace(bitmap, radiusInCopy)
-
         BlurredBackdrop(bitmap, scale)
+    }.getOrNull()
+}
+
+private fun BlurredBackdrop.withRadius(radius: Int): BlurredBackdrop? {
+    if (radius == 0) return this
+    return runCatching {
+        val copy = checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, true))
+        boxBlurInPlace(copy, radius)
+        BlurredBackdrop(copy, scale)
     }.getOrNull()
 }
 
@@ -389,45 +428,36 @@ private fun verticalBlur(src: IntArray, dst: IntArray, w: Int, h: Int, radius: I
 }
 
 /**
- * Цвета фона под текущие оттенки стекла и светлую/тёмную схему.
- *
- * В тёмной схеме фон — чёрный, без серого градиента и без цветных пятен: на
- * OLED такой фон даёт максимальную глубину, а стекло поверх него читается за
- * счёт собственной кромки и блика. Цветные пятна оставлены только в светлой
- * схеме, где без них прозрачность выглядела бы просто серой пеленой.
+ * Мягкие поля света за стеклом. Заводская подложка нейтральна:
+ * тёмная схема почти чёрная, светлая — светло-серая. Пользовательский оттенок
+ * действует только на само стекло.
  */
-fun backdropColorsFor(
-    settings: GlassSettings,
-    dark: Boolean,
-): GlassBackdropColors {
+fun backdropColorsFor(settings: GlassSettings, dark: Boolean): GlassBackdropColors {
     val tint = Color(settings.tint)
     val cardTint = Color(settings.cardTint)
     val panelTint = Color(settings.panelTint)
+    val strength = (settings.tintStrength / 100f * settings.tintSaturation / 100f).coerceAtMost(0.36f)
+    fun blob(x: Float, y: Float, radius: Float, base: Color, tint: Color, alpha: Float) =
+        GlassBackdropColors.AccentBlob(x, y, radius, mix(base, tint, strength).copy(alpha = alpha))
 
     return if (dark) {
         GlassBackdropColors(
-            top = OledBlack,
-            bottom = OledBlack,
-            // Пятна — не украшение, а материал для размытия. Без них за стеклом
-            // чёрная пустота: размывать нечего, и пластина читается ровной серой
-            // плитой. Настолько слабые, что фон остаётся чёрным, но под стеклом
-            // появляется перепад — именно он и читается как стекло.
+            top = mix(Color(0xFF111112), tint, strength * 0.20f),
+            bottom = mix(Color(0xFF09090A), panelTint, strength * 0.18f),
             accents = listOf(
-                GlassBackdropColors.AccentBlob(0.10f, 0.05f, 0.92f, tint.copy(alpha = 0.30f)),
-                GlassBackdropColors.AccentBlob(0.94f, 0.26f, 0.78f, panelTint.copy(alpha = 0.22f)),
-                GlassBackdropColors.AccentBlob(0.60f, 1.02f, 0.94f, cardTint.copy(alpha = 0.18f)),
-                GlassBackdropColors.AccentBlob(0.02f, 0.62f, 0.58f, cardTint.copy(alpha = 0.12f)),
+                blob(0.10f, 0.02f, 1.08f, Color(0xFF414144), tint, 0.28f),
+                blob(0.98f, 0.27f, 0.77f, Color(0xFF323235), panelTint, 0.22f),
+                blob(0.48f, 1.02f, 0.93f, Color(0xFF363638), cardTint, 0.25f),
             ),
         )
     } else {
         GlassBackdropColors(
-            top = mix(Color(0xFFF3F7FF), tint, 0.14f),
-            bottom = mix(Color(0xFFE6EEFB), panelTint, 0.16f),
+            top = mix(Color(0xFFFAFAFB), tint, strength * 0.45f),
+            bottom = mix(Color(0xFFEBEBED), panelTint, strength * 0.55f),
             accents = listOf(
-                GlassBackdropColors.AccentBlob(0.15f, 0.10f, 0.90f, tint.copy(alpha = 0.35f)),
-                GlassBackdropColors.AccentBlob(0.92f, 0.22f, 0.80f, panelTint.copy(alpha = 0.30f)),
-                GlassBackdropColors.AccentBlob(0.70f, 0.95f, 1.00f, cardTint.copy(alpha = 0.28f)),
-                GlassBackdropColors.AccentBlob(0.02f, 0.75f, 0.65f, tint.copy(alpha = 0.22f)),
+                blob(0.10f, 0.05f, 0.99f, Color(0xFFFDFDFE), tint, 0.76f),
+                blob(0.97f, 0.27f, 0.83f, Color(0xFFD3D3D7), panelTint, 0.32f),
+                blob(0.37f, 1.03f, 0.96f, Color(0xFFFCFCFD), cardTint, 0.63f),
             ),
         )
     }

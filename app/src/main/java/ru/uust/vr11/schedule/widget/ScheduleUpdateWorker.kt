@@ -10,7 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import ru.uust.vr11.schedule.data.ScheduleRepository
+import ru.uust.vr11.schedule.data.ActiveScheduleSource
 import java.util.concurrent.TimeUnit
 
 /**
@@ -23,23 +23,15 @@ class ScheduleUpdateWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val repository = ScheduleRepository(applicationContext)
-        val result = repository.refresh()
-
-        return when {
-            // Сеть недоступна — WorkManager повторит попытку позже.
-            !result.fromNetwork -> Result.retry()
-            // Данные обновились: перерисовываем все экземпляры виджета.
-            result.data != null -> {
-                WidgetUpdater.updateScheduleWidget(applicationContext)
-                // Свежее расписание могло сдвинуть границы пар — переставляем
-                // локальный будильник на ближайшую из них.
-                LessonAlarmScheduler.scheduleNext(applicationContext, result.data)
-                Result.success()
-            }
-            // Группа не выбрана — обновлять нечего.
-            else -> Result.success()
+        val source = ActiveScheduleSource(applicationContext)
+        val result = source.refresh()
+        if (result.hasData && (!result.retry || result.showPartial)) {
+            WidgetUpdater.updateScheduleWidget(applicationContext)
+            // Пока шла загрузка, источник мог смениться. Не ставим звонок от
+            // старой группы или другого преподавателя поверх нового расписания.
+            LessonAlarmScheduler.scheduleNext(applicationContext, source.loadCached().data)
         }
+        return if (result.retry) Result.retry() else Result.success()
     }
 
     companion object {
@@ -64,14 +56,14 @@ class ScheduleUpdateWorker(
         }
 
         /** Немедленное обновление: ручная кнопка или устаревший кэш. */
-        fun enqueueOnce(context: Context) {
+        fun enqueueOnce(context: Context, keepExisting: Boolean = false) {
             val request = OneTimeWorkRequestBuilder<ScheduleUpdateWorker>()
                 .setConstraints(networkConstraints)
                 .build()
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 ONE_TIME_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
+                if (keepExisting) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
                 request,
             )
         }

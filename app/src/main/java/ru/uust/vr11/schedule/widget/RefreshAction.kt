@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
-import ru.uust.vr11.schedule.data.ScheduleRepository
+import ru.uust.vr11.schedule.data.ActiveScheduleSource
 
 /** Кнопка ↻ в шапке виджета: тянем свежие данные и перерисовываем. */
 class RefreshAction : ActionCallback {
@@ -14,9 +14,9 @@ class RefreshAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters,
     ) {
-        val result = ScheduleRepository(context).refresh()
-        if (result.data != null) {
-            ScheduleWidget().update(context, glanceId)
+        val result = ActiveScheduleSource(context).refresh(force = true)
+        if (result.hasData) {
+            WidgetUpdater.updateScheduleWidget(context)
         }
     }
 }

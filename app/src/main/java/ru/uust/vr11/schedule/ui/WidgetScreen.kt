@@ -1,7 +1,9 @@
-﻿package ru.uust.vr11.schedule.ui
+package ru.uust.vr11.schedule.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,9 +21,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -37,7 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,65 +55,100 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.uust.vr11.schedule.model.WidgetFinish
 import ru.uust.vr11.schedule.model.WidgetSettings
 import ru.uust.vr11.schedule.model.WidgetTheme
 import ru.uust.vr11.schedule.ui.glass.GlassButton
+import ru.uust.vr11.schedule.ui.glass.GlassCard
 import ru.uust.vr11.schedule.ui.glass.GlassDialog
 import ru.uust.vr11.schedule.ui.glass.GlassSubText
-import ru.uust.vr11.schedule.ui.theme.NavBarContentInset
 import ru.uust.vr11.schedule.ui.theme.TextPrimary
 import ru.uust.vr11.schedule.ui.theme.TextSecondary
 import ru.uust.vr11.schedule.ui.widget.WidgetSchedulePreview
+import ru.uust.vr11.schedule.widget.resolveWidgetAppearance
 import kotlin.math.roundToInt
 
 /**
  * Экран «Виджет».
  *
- * Сверху крупный заголовок, под ним предпросмотр виджета, ниже — одна
- * сгруппированная карточка со всеми настройками. Никакого отдельного
+ * Предпросмотр и установка находятся над группами внешнего вида и содержимого. Никакого отдельного
  * «Применить» нет: каждое изменение сразу уходит в ViewModel, сохраняется в
  * DataStore и перерисовывает виджет на рабочем столе.
  *
  * @param viewModel состояние и действия
- * @param onAddWidget запрос на добавление виджета на рабочий стол
  */
 @Composable
 fun WidgetScreen(
     viewModel: SetupViewModel,
-    onAddWidget: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     val settings = state.widgetSettings
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var pinResult by remember { mutableStateOf<WidgetPinResult?>(null) }
 
     LazyColumn(modifier = Modifier.fillMaxWidth()) {
-        item { ScreenHeader(title = "Виджет") }
+        item {
+            ScreenHeader(
+                title = "Виджет",
+                eyebrow = "РАБОЧИЙ СТОЛ",
+                subtitle = "Расписание на главном экране телефона",
+            )
+        }
 
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                WidgetSchedulePreview(settings = settings, schedule = state.schedule)
+                WidgetPreviewFrame(title = "Предпросмотр · 4×2") {
+                    WidgetSchedulePreview(
+                        settings = settings, schedule = state.schedule,
+                        glassSettings = resolveWidgetAppearance(state.themeSettings).glass,
+                    )
+                }
+                if (state.themeSettings.isGlass || settings.opacityFactor < 1f) {
+                    Text(
+                        text = "Полупрозрачный фон на рабочем столе смешивается с обоями.",
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                GlassButton(
+                Button(
                     onClick = {
                         haptics.click()
-                        onAddWidget()
+                        pinResult = requestScheduleWidgetPin(context)
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    primary = true,
-                    verticalPadding = 12.dp,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(16.dp),
                 ) {
-                    Text("Добавить на рабочий стол")
+                    Text("Добавить на рабочий стол", color = colors.onPrimary)
+                }
+
+                pinResult?.let { result ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WidgetPinHelp(result)
                 }
             }
         }
 
         item {
             Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) {
-                // Одна карточка на все настройки виджета: так экран читается
-                // сверху вниз, а не как набор отдельных блоков.
-                SettingsGroupCard(title = "Настройки виджета") {
+                SettingsGroupCard(title = "Внешний вид") {
+                    WidgetFinishRow(
+                        selected = settings.finish,
+                        onSelect = viewModel::setWidgetFinish,
+                        haptics = haptics,
+                    )
+
+                    SettingsDivider(startPadding = 16.dp)
+
                     CornerRadiusRow(
                         settings = settings,
                         onChange = viewModel::setCornerRadius,
@@ -117,6 +161,7 @@ fun WidgetScreen(
                         settings = settings,
                         onChange = viewModel::setBackgroundOpacity,
                         haptics = haptics,
+                        glass = state.themeSettings.isGlass,
                     )
 
                     SettingsDivider(startPadding = 16.dp)
@@ -127,10 +172,14 @@ fun WidgetScreen(
                         haptics = haptics,
                     )
 
-                    SettingsDivider(startPadding = 16.dp)
+                }
 
+                Spacer(modifier = Modifier.height(16.dp))
+
+                SettingsGroupCard(title = "Содержимое") {
                     ToggleRow(
                         title = "Показывать ФИО преподавателя",
+                        subtitle = "В широком виджете в режиме «Группы»",
                         checked = settings.showTeacher,
                         onChange = viewModel::setShowTeacher,
                         haptics = haptics,
@@ -140,7 +189,7 @@ fun WidgetScreen(
 
                     ToggleRow(
                         title = "Показывать номера пар",
-                        subtitle = "Например, «2. 10:10–11:40»",
+                        subtitle = "В компактном виджете 2×2, например «2. 10:10–11:40»",
                         checked = settings.showLessonNumbers,
                         onChange = viewModel::setShowLessonNumbers,
                         haptics = haptics,
@@ -156,7 +205,61 @@ fun WidgetScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(NavBarContentInset)) }
+        item { Spacer(modifier = Modifier.height(20.dp)) }
+    }
+}
+
+@Composable
+private fun WidgetPinHelp(result: WidgetPinResult) {
+    val status = when (result) {
+        WidgetPinResult.REQUESTED -> "Запрос отправлен. Подтвердите добавление на главном экране."
+        WidgetPinResult.UNSUPPORTED -> "Главный экран не поддерживает добавление из приложения."
+        WidgetPinResult.NOT_ACCEPTED -> "Главный экран не принял запрос на добавление."
+        WidgetPinResult.ERROR -> "Не удалось открыть окно добавления."
+    }
+    GlassCard(
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            liveRegion = LiveRegionMode.Polite
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "Чтобы добавить вручную, удерживайте свободное место на главном экране, " +
+                    "откройте «Виджеты» и выберите «Расписание УУНиТ».",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Обрамление предпросмотра в приложении, независимо от оформления виджета. */
+@Composable
+internal fun WidgetPreviewFrame(
+    title: String,
+    modifier: Modifier = Modifier,
+    badge: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = 8.dp) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                badge?.invoke()
+            }
+            content()
+        }
     }
 }
 
@@ -213,26 +316,84 @@ private fun CornerRadiusRow(
     }
 }
 
-/** Прозрачность фона виджета. */
+/** Оформление применяется к плитке, а не к текущей теме приложения. */
+@Composable
+private fun WidgetFinishRow(
+    selected: WidgetFinish,
+    onSelect: (WidgetFinish) -> Unit,
+    haptics: Haptics,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("Стиль виджета", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+        Text(
+            "Только для виджета на рабочем столе",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Column(Modifier.fillMaxWidth().selectableGroup()) {
+            listOf(
+                WidgetFinish.APP_THEME to "Как в приложении",
+                WidgetFinish.FROSTED_SMOKE to "Дымчатое стекло",
+            ).forEach { (finish, label) ->
+                val active = finish == selected
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(selected = active, role = Role.RadioButton, onClick = {
+                            if (!active) {
+                                haptics.click()
+                                onSelect(finish)
+                            }
+                        })
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(selected = active, onClick = null)
+                    Text(
+                        label,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Непрозрачность фона виджета. */
 @Composable
 private fun OpacityRow(
     settings: WidgetSettings,
     onChange: (Int) -> Unit,
     haptics: Haptics,
+    glass: Boolean,
 ) {
     val values = WidgetSettings.OPACITY_VALUES
-    val index = values.indexOf(settings.backgroundOpacity).coerceIn(values.indices)
+    val opacity = settings.visibleOpacity
+    val smoked = settings.finish == WidgetFinish.FROSTED_SMOKE
+    val index = values.indexOf(opacity).coerceIn(values.indices)
 
     SliderRow(
-        title = "Прозрачность фона",
-        value = "${settings.backgroundOpacity}%",
+        title = if (smoked) "Плотность дымки" else "Плотность фона",
+        value = "$opacity%",
+        hint = when {
+            smoked -> "Чем ниже плотность, тем заметнее цвета обоев."
+            glass -> "Стекло сохраняет подложку для читаемости текста."
+            else -> null
+        },
     ) {
         Slider(
             value = index.toFloat(),
             onValueChange = { raw ->
                 val next = values[raw.roundToInt().coerceIn(values.indices)]
-                if (next != settings.backgroundOpacity) haptics.tick()
-                onChange(next)
+                if (next != opacity) {
+                    haptics.tick()
+                    onChange(next)
+                }
             },
             valueRange = 0f..(values.size - 1).toFloat(),
             steps = (values.size - 2).coerceAtLeast(0),
@@ -347,6 +508,7 @@ private fun SliderRow(
     title: String,
     value: String,
     onValueClick: (() -> Unit)? = null,
+    hint: String? = null,
     content: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -399,6 +561,9 @@ private fun SliderRow(
                     )
                 }
             }
+        }
+        if (hint != null) {
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
         content()
     }

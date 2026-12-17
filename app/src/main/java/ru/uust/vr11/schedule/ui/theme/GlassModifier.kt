@@ -1,5 +1,6 @@
 package ru.uust.vr11.schedule.ui.theme
 
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -7,12 +8,14 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import ru.uust.vr11.schedule.model.glass.GlassLevel
 import ru.uust.vr11.schedule.model.glass.GlassSettings
 import ru.uust.vr11.schedule.model.glass.LightDirection
@@ -94,6 +97,14 @@ fun Modifier.glass(
         }
     }
 
+/** Капсула навигации берёт размытый материал именно под своими границами. */
+internal fun Modifier.dockGlass(
+    paint: GlassPaint,
+    shape: Shape,
+    offset: MutableState<Offset>,
+    rootInRoot: Offset,
+): Modifier = trackBackdrop(offset, rootInRoot).glass(paint, shape, offset)
+
 /**
  * Рисует все слои стекла. Элемент к этому моменту уже обрезан по контуру.
  *
@@ -123,16 +134,11 @@ fun DrawScope.drawGlassLayers(
     val functional = paint.level.isFunctional
     val backdrop = if (functional) paint.backdrop else null
 
-    // 1. Backdrop blur. `null` приходит из `paintFor`, когда размытие выключено.
-    backdrop?.drawSlice(
-        drawScope = this,
-        origin = offset,
-        size = size,
-        zoom = settings.distortionFactor * 0.5f,
-        alpha = 1f,
-    )
+    // Размытие и преломление можно выключать независимо.
+    if (settings.blurRadiusFor(paint.level) > 0) {
+        backdrop?.drawSlice(drawScope = this, origin = offset, size = size, zoom = 0f, alpha = 1f)
+    }
 
-    // 2. Преломление.
     if (backdrop != null && settings.refractionFactor > 0f) {
         drawRefraction(paint, offset, backdrop)
     }
@@ -152,9 +158,13 @@ fun DrawScope.drawGlassLayers(
         // Перепад от верхней грани к нижней — главное, что отличает стекло от
         // ровной плашки: свет ложится сверху, а низ уходит в тень. Без него
         // карточка на чёрном фоне выглядит просто серым прямоугольником.
-        val top = mix(body, Color.White, if (paint.dark) 0.10f else 0.30f)
+        val top = mix(body, Color.White, if (functional) {
+            if (paint.dark) 0.08f else 0.27f
+        } else if (paint.dark) 0.025f else 0.13f)
         val middle = body
-        val bottom = mix(body, Color.Black, if (paint.dark) 0.55f else 0.06f)
+        val bottom = mix(body, Color.Black, if (functional) {
+            if (paint.dark) 0.37f else 0.06f
+        } else if (paint.dark) 0.12f else 0.03f)
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
@@ -178,6 +188,8 @@ fun DrawScope.drawGlassLayers(
         drawSheen(paint, density)
     }
 
+    if (functional) drawPearl(paint)
+
     // 5. Глубина: затемнение в нижней части пластины.
     val depth = if (settings.lightingEnabled && functional) settings.outerGlow / 100f else 0f
     if (depth > 0.01f) {
@@ -198,12 +210,15 @@ fun DrawScope.drawGlassLayers(
 /**
  * Слой преломления.
  *
- * Второй проход по тому же размытому фону, но с уменьшенным фрагментом: у
- * краёв картинка смещается сильнее, чем в центре, и стекло начинает «толщить».
- * Настоящий сэмплинг с нормалями недоступен в Compose без шейдеров
- * (`RuntimeShader` есть только с Android 13), поэтому искажение строится на
- * разнице масштабов двух копий — визуально это даёт тот же эффект линзы.
+ * Повторная выборка фона только в полосе по краю формы. Ширина полосы
+ * регулируется отдельно от силы и смещения линзы.
  */
+internal fun refractionEdgeWidth(minDimension: Float, settings: GlassSettings): Float =
+    minDimension.coerceAtLeast(0f) * 0.18f * settings.edgeFactor
+
+internal fun shimmerStrength(settings: GlassSettings): Float =
+    if (settings.refractionEnabled) settings.shimmer.coerceIn(0, 100) / 100f else 0f
+
 private fun DrawScope.drawRefraction(
     paint: GlassPaint,
     offset: Offset,
@@ -211,20 +226,18 @@ private fun DrawScope.drawRefraction(
 ) {
     val settings = paint.settings
     val strength = settings.refractionFactor
-    val inset = size.minDimension * 0.06f * strength
+    val edge = refractionEdgeWidth(size.minDimension, settings)
+    if (edge <= 0f) return
 
-    if (inset < 0.5f) return
-
-    backdrop.drawSlice(
-        drawScope = this,
-        origin = offset + Offset(inset, inset * 0.6f),
-        size = Size(
-            width = (size.width - inset * 2f).coerceAtLeast(1f),
-            height = (size.height - inset * 1.2f).coerceAtLeast(1f),
-        ),
-        zoom = settings.distortionFactor * 0.6f,
-        alpha = 0.35f * strength,
-    )
+    clipRect(edge, edge, size.width - edge, size.height - edge, clipOp = ClipOp.Difference) {
+        backdrop.drawSlice(
+            drawScope = this,
+            origin = offset + Offset(edge * strength * 0.25f, edge * strength * 0.15f),
+            size = size,
+            zoom = (0.04f + settings.distortionFactor * 0.22f) * strength,
+            alpha = 0.63f * strength,
+        )
+    }
 }
 
 /**
@@ -250,7 +263,7 @@ private fun DrawScope.drawSheen(paint: GlassPaint, density: Float) {
     // градиент читался как серая плашка сверху: свет на стекле живёт в тонком
     // слое у кромки, ниже он уже рассеян.
     val band = minOf(size.height * 0.42f, (18f + 22f * softness).dp.toPx())
-    val topAlpha = (0.16f + 0.22f * strength).coerceIn(0f, 0.38f)
+    val topAlpha = (0.055f + 0.19f * strength).coerceIn(0f, 0.24f)
 
     drawRect(
         brush = Brush.verticalGradient(
@@ -265,7 +278,7 @@ private fun DrawScope.drawSheen(paint: GlassPaint, density: Float) {
     )
 
     // Тонкая линия у самой грани: она и создаёт ощущение отполированного края.
-    val lineHeight = 1.2f.dp.toPx()
+    val lineHeight = 0.65f.dp.toPx()
     drawRect(
         brush = Brush.horizontalGradient(
             colors = listOf(
@@ -280,19 +293,24 @@ private fun DrawScope.drawSheen(paint: GlassPaint, density: Float) {
     // Отражение снизу: слабый свет, поднимающийся от нижней грани.
     val bounce = (0.05f * strength * reflection).coerceIn(0f, 0.06f)
     if (bounce > 0.004f) {
-        val band = size.height * 0.30f
+        val bounceBand = size.height * 0.30f
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(Color.Transparent, light.copy(alpha = bounce)),
-                startY = size.height - band,
+                startY = size.height - bounceBand,
                 endY = size.height,
             ),
-            topLeft = Offset(0f, size.height - band),
-            size = Size(size.width, band),
+            topLeft = Offset(0f, size.height - bounceBand),
+            size = Size(size.width, bounceBand),
         )
     }
 
-    // Переливы: у Prism радужная вуаль, у остальных — едва заметная.
+
+}
+
+private fun DrawScope.drawPearl(paint: GlassPaint) {
+    val settings = paint.settings
+    // Переливы: у Prism слабый перламутр без цветного канта.
     //
     // Только в функциональном слое. У материала нет собственного цвета: он
     // берёт цвет содержимого под собой. Радужная плёнка поверх карточки пары
@@ -300,14 +318,12 @@ private fun DrawScope.drawSheen(paint: GlassPaint, density: Float) {
     // окрашивала текст в посторонние оттенки. Панель и кнопка плавают над
     // контентом, там перелив читается как преломление; карточка — сам контент.
     //
-    // Порог поднят до 55: при прежнем 30 вуаль включалась у половины пресетов,
-    // хотя задумана как особенность одного Prism.
-    val shimmer = ((settings.shimmer - 55) / 45f).coerceIn(0f, 1f)
-    if (shimmer > 0.01f && paint.level.isFunctional) {
+    val shimmer = shimmerStrength(settings)
+    if (shimmer > 0f && paint.level.isFunctional) {
         val alpha = shimmer * if (paint.dark) 0.022f else 0.035f
         drawRect(
             brush = Brush.linearGradient(
-                colors = RAINBOW.map { it.copy(alpha = alpha) },
+                colors = PEARL.map { it.copy(alpha = alpha) },
                 start = Offset.Zero,
                 end = Offset(size.width, size.height),
             ),
@@ -391,7 +407,7 @@ private fun DrawScope.drawGlassBorder(
             colors = listOf(
                 light.copy(alpha = start),
                 light.copy(alpha = mid),
-                light.copy(alpha = end),
+                light.copy(alpha = end * 0.55f),
             ),
             start = from,
             end = to,
@@ -473,26 +489,16 @@ private fun bodyAlpha(paint: GlassPaint, density: Float, accent: Color?): Float 
         }
     }
 
-    // На тёмной схеме тело почти не заливается: глубину даёт размытый фон и
-    // кромка, а не серая краска. Плотный серый — это уже пластик, а не стекло.
-    val base = if (paint.dark) {
-        0.22f + density * 0.40f
-    } else {
-        0.30f + density * 0.44f
+    // У навигации есть собственная тонкая оптическая пластина. Диалоги
+    // плотнее для читаемости, а маленькие элементы остаются почти прозрачными.
+    val floor = when (paint.level) {
+        GlassLevel.PANEL -> if (paint.dark) 0.38f else 0.29f
+        GlassLevel.DIALOG -> if (paint.dark) 0.62f else 0.53f
+        GlassLevel.BUTTON -> if (paint.dark) 0.21f else 0.20f
+        GlassLevel.CARD -> if (paint.dark) 0.52f else 0.40f
+        GlassLevel.ELEMENT -> if (paint.dark) 0.18f else 0.26f
     }
-    val extra = when (paint.level) {
-        // Панель (капсула навигации) плотнее остальных: под ней прокручивается
-        // текст, и он не должен просвечивать сквозь стекло. Основа почти чёрная,
-        // поэтому плотность делает её темнее, а не серой.
-        GlassLevel.PANEL -> if (paint.dark) 0.44f else 0.22f
-        // Диалог — самое плотное стекло: под ним лежит не фон, а сам интерфейс
-        // с кнопками и текстом. При прежней плотности чипы и строки читались
-        // сквозь панель, и окно выглядело полупрозрачной калькой.
-        GlassLevel.DIALOG -> if (paint.dark) 0.66f else 0.44f
-        GlassLevel.ELEMENT -> 0.06f
-        else -> 0f
-    }
-    return (base + extra).coerceIn(0f, if (paint.dark) 0.95f else 0.96f)
+    return (floor + density * (0.95f - floor)).coerceIn(0f, 0.95f)
 }
 
 /** Приводит [Outline] к [Path]. */
@@ -502,14 +508,14 @@ private fun Outline.toPath(): Path = when (this) {
     is Outline.Generic -> path
 }
 
-/** Основа тела стекла в тёмной схеме: почти чёрная, едва отличимая от фона. */
-private val DARK_GLASS = Color(0xFF171A20)
+/** Основа тела стекла в тёмной схеме: бесцветный дымчатый тон. */
+private val DARK_GLASS = Color(0xFF242426)
 
-/** Радужная палитра для эффекта Prism. */
-private val RAINBOW = listOf(
-    Color(0xFFFF7AD9),
-    Color(0xFF7AE0FF),
-    Color(0xFFB47AFF),
+/** Ахроматическая плёнка для эффекта Prism, без синего цвета. */
+private val PEARL = listOf(
+    Color(0xFFF7F7F8),
+    Color(0xFFE8E8EB),
+    Color(0xFFFDFDFE),
 )
 
 /** Толщина стеклянной кромки: тонкая линия по контуру карточки. */

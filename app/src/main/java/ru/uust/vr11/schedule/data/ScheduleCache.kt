@@ -3,6 +3,7 @@ package ru.uust.vr11.schedule.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.uust.vr11.schedule.model.Campus
 import ru.uust.vr11.schedule.model.DaySchedule
 import ru.uust.vr11.schedule.model.Lesson
 import ru.uust.vr11.schedule.model.ScheduleData
@@ -14,21 +15,26 @@ import java.time.LocalTime
  * Простое JSON-хранилище в SharedPreferences: виджет рисуется мгновенно,
  * даже если сети нет. Кэш привязан к группе — при её смене он сбрасывается.
  */
-class ScheduleCache(context: Context) {
+class ScheduleCache(
+    context: Context,
+    private val campus: Campus = Campus.STERLITAMAK,
+) {
 
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        .getSharedPreferences(if (campus == Campus.STERLITAMAK) PREFERENCES else "${PREFERENCES}_${campus.key}", Context.MODE_PRIVATE)
 
     fun load(): ScheduleData? {
         val raw = prefs.getString(KEY_PAYLOAD, null) ?: return null
-        return runCatching { fromJson(JSONObject(raw)) }.getOrNull()
+        return runCatching { fromJson(JSONObject(raw)) }
+            .getOrNull()?.takeIf { it.campus == campus }?.relativeTo(WeekOffset.current())
     }
 
     /** Кэш для конкретной группы: чужие данные не подставляем. */
-    fun loadFor(groupId: Int): ScheduleData? =
-        load()?.takeIf { it.groupId == groupId }
+    fun loadFor(group: SelectedGroup): ScheduleData? =
+        if (group.campus == campus) load()?.takeIf { it.matches(group) } else null
 
     fun save(data: ScheduleData) {
+        require(data.campus == campus)
         prefs.edit().putString(KEY_PAYLOAD, toJson(data).toString()).apply()
     }
 
@@ -40,6 +46,9 @@ class ScheduleCache(context: Context) {
         put("updatedAt", data.updatedAt)
         put("groupId", data.groupId)
         put("groupName", data.groupName)
+        put("campus", data.campus.key)
+        put("groupKey", data.groupKey)
+        data.referenceMonday?.let { put("referenceMonday", it.toString()) }
         // Недели пишутся с ключом-смещением: иначе после перезапуска нельзя
         // было бы отличить «эта неделя скачана и пустая» от «ещё не скачана», и
         // листание снова начинало бы качать уже имеющееся.
@@ -66,6 +75,7 @@ class ScheduleCache(context: Context) {
                     put("teacher", lesson.teacher)
                     put("start", lesson.start.toString())
                     put("end", lesson.end.toString())
+                    if (lesson.groups.isNotEmpty()) put("groups", JSONArray(lesson.groups))
                 })
             }
         })
@@ -98,6 +108,11 @@ class ScheduleCache(context: Context) {
             weeks = weeks,
             groupId = json.optInt("groupId"),
             groupName = json.optString("groupName"),
+            campus = if (json.has("campus")) {
+                Campus.entries.first { it.key == json.getString("campus") && it.supportsNativeSchedule }
+            } else Campus.STERLITAMAK,
+            groupKey = json.optString("groupKey", json.optInt("groupId").toString()),
+            referenceMonday = json.optString("referenceMonday").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
         )
     }
 
@@ -124,6 +139,9 @@ class ScheduleCache(context: Context) {
                                 teacher = lessonJson.optString("teacher"),
                                 start = start,
                                 end = end,
+                                groups = lessonJson.optJSONArray("groups")?.let { groups ->
+                                    (0 until groups.length()).map(groups::getString)
+                                }.orEmpty(),
                             ),
                         )
                     }
@@ -144,3 +162,10 @@ class ScheduleCache(context: Context) {
         const val KEY_PAYLOAD = "payload"
     }
 }
+
+
+internal fun ScheduleData.matches(group: SelectedGroup): Boolean =
+    campus == group.campus && groupKey == group.sourceKey
+
+internal fun SelectedGroup.sameSource(other: SelectedGroup?): Boolean =
+    other != null && campus == other.campus && sourceKey == other.sourceKey

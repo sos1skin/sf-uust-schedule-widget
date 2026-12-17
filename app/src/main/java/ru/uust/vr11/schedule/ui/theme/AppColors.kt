@@ -4,13 +4,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /*
  * Палитра оформления.
  *
- * Интерфейс собран в духе системных приложений: чистый чёрный фон, крупные
- * заголовки, тёмно-графитовые карточки и один акцентный цвет из Material You.
+ * Экраны берут цвета из активной схемы: учебного журнала или Liquid Glass.
  *
  * Здесь два вида значений, и разница между ними — не стилистическая:
  *
@@ -101,15 +102,14 @@ val SpecularEnd = Color(0x0DFFFFFF)
 /** Скругление карточек интерфейса: 24 dp — общий ритм всех экранов. */
 val CardCorner = 24.dp
 
-/**
- * Отступ снизу под плавающий навбар.
- *
- * Не просто высота капсулы: над ней лежит ещё и затемнение [NavBarScrimHeight],
- * у которого нижняя половина плотная. Если оставить только 96 dp, последний
- * элемент списка оказывается ровно в зоне гашения и читается как выключенный.
- * Поэтому здесь с запасом — капсула плюс место, где список ещё виден.
- */
-val NavBarContentInset = 136.dp
+/** Последнюю строку можно прокрутить над плавающим доком, в том числе с крупным шрифтом. */
+val NavBarContentInset: Dp
+    @Composable @ReadOnlyComposable
+    get() = if (AppGlassTheme.current == null) {
+        24.dp
+    } else {
+        (102f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 54f).dp
+    }
 
-/** Высота плавающей капсулы навигации. */
+/** Минимальная высота элемента дока, текст может занять больше места. */
 val NavBarHeight = 64.dp

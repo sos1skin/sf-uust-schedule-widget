@@ -24,7 +24,7 @@ data class GlassProfile(
  * Каждый профиль — законченный характер материала, а не просто набор чисел:
  * Crystal почти не матирует фон и живёт за счёт кромки и бликов; Frosted
  * сильно размывает и подмешивает молочный слой; Lite оставляет лёгкую вуаль;
- * Prism добавляет радужные переливы и заметное преломление.
+ * Prism добавляет перламутровые переливы и заметное преломление.
  *
  * Общая настройка — прозрачность 0..100, где больше значит прозрачнее. Плёнка
  * стекла в интерфейсе рисуется как почти бесцветная (см. `GlassModifier`), а
@@ -37,9 +37,9 @@ object GlassPresets {
     /** Прозрачное стекло с выраженными бликами и тонкой оптической кромкой. */
     val Crystal = GlassSettings(
         material = GlassMaterial.CRYSTAL,
-        transparency = 74,
-        cardTransparency = 70,
-        panelTransparency = 78,
+        transparency = 78,
+        cardTransparency = 73,
+        panelTransparency = 82,
         buttonTransparency = 66,
         elementTransparency = 60,
 
@@ -51,7 +51,7 @@ object GlassPresets {
 
         refractionEnabled = true,
         refraction = 55,
-        edgeThickness = 55,
+        edgeThickness = 30,
         distortion = 30,
         shimmer = 45,
 
@@ -64,18 +64,18 @@ object GlassPresets {
         highlightSoftness = 40,
 
         // Оттенок едва заметный: стекло должно оставаться стеклом.
-        tint = 0xFFCFE3FF,
-        cardTint = 0xFFDBE9FF,
-        panelTint = 0xFFC4DCFF,
-        tintSaturation = 18,
+        tint = 0xFFE8E6E1,
+        cardTint = 0xFFF5F3EE,
+        panelTint = 0xFFEEECE7,
+        tintSaturation = 6,
         tintStrength = 14,
 
         cardCorner = 22,
         buttonCorner = 18,
         panelCorner = 28,
         borderWidth = 1,
-        borderOpacity = 55,
-        outerGlow = 30,
+        borderOpacity = 42,
+        outerGlow = 16,
     )
 
     /** Матовое стекло с сильным размытием и молочной подложкой. */
@@ -107,9 +107,9 @@ object GlassPresets {
         reflection = 28,
         highlightSoftness = 80,
 
-        tint = 0xFFF0F4FA,
-        cardTint = 0xFFF6F9FD,
-        panelTint = 0xFFEBF0F7,
+        tint = 0xFFEBE9E5,
+        cardTint = 0xFFF6F4EF,
+        panelTint = 0xFFE8E5DF,
         tintSaturation = 8,
         tintStrength = 30,
 
@@ -150,9 +150,9 @@ object GlassPresets {
         reflection = 16,
         highlightSoftness = 65,
 
-        tint = 0xFFE9F1FF,
-        cardTint = 0xFFF1F6FF,
-        panelTint = 0xFFE4EDFB,
+        tint = 0xFFE9E8E5,
+        cardTint = 0xFFF2F1EE,
+        panelTint = 0xFFE6E4E0,
         tintSaturation = 6,
         tintStrength = 10,
 
@@ -164,7 +164,7 @@ object GlassPresets {
         outerGlow = 8,
     )
 
-    /** Радужные переливы и заметное преломление у краёв. */
+    /** Перламутровые переливы и заметное преломление у краёв. */
     val Prism = GlassSettings(
         material = GlassMaterial.PRISM,
         transparency = 68,
@@ -193,11 +193,11 @@ object GlassPresets {
         reflection = 60,
         highlightSoftness = 45,
 
-        tint = 0xFFC6B6FF,
-        cardTint = 0xFFB9D2FF,
-        panelTint = 0xFFD2B6FF,
-        tintSaturation = 30,
-        tintStrength = 26,
+        tint = 0xFFE9E5DE,
+        cardTint = 0xFFF0ECE4,
+        panelTint = 0xFFEBE7E1,
+        tintSaturation = 10,
+        tintStrength = 19,
 
         cardCorner = 24,
         buttonCorner = 20,
@@ -243,10 +243,10 @@ object GlassPresets {
         highlightSoftness = 30,
 
         // Тёмный оттенок — именно он делает глянец глянцем.
-        tint = 0xFF2A3444,
-        cardTint = 0xFF324056,
-        panelTint = 0xFF232C3A,
-        tintSaturation = 14,
+        tint = 0xFF302E2A,
+        cardTint = 0xFF393732,
+        panelTint = 0xFF282622,
+        tintSaturation = 6,
         tintStrength = 40,
 
         cardCorner = 20,
@@ -256,6 +256,36 @@ object GlassPresets {
         borderOpacity = 60,
         outerGlow = 32,
     )
+
+    private data class TintTuple(
+        val tint: Long, val card: Long, val panel: Long, val saturation: Int, val strength: Int,
+    )
+
+    private fun GlassSettings.tintTuple() =
+        TintTuple(tint, cardTint, panelTint, tintSaturation, tintStrength)
+
+    internal fun migrateLegacyTint(settings: GlassSettings): GlassSettings {
+        val replacement = when (settings.tintTuple()) {
+            TintTuple(0xFFCFE3FF, 0xFFDBE9FF, 0xFFC4DCFF, 18, 14) ->
+                Crystal.takeIf { settings.material == GlassMaterial.CRYSTAL }
+            TintTuple(0xFFF0F4FA, 0xFFF6F9FD, 0xFFEBF0F7, 8, 30) ->
+                Frosted.takeIf { settings.material == GlassMaterial.FROSTED }
+            TintTuple(0xFFE9F1FF, 0xFFF1F6FF, 0xFFE4EDFB, 6, 10) ->
+                Lite.takeIf { settings.material == GlassMaterial.LITE }
+            TintTuple(0xFFC6B6FF, 0xFFB9D2FF, 0xFFD2B6FF, 30, 26) ->
+                Prism.takeIf { settings.material == GlassMaterial.PRISM }
+            TintTuple(0xFF2A3444, 0xFF324056, 0xFF232C3A, 14, 40) ->
+                DarkGloss.takeIf { settings.material == GlassMaterial.CRYSTAL }
+            else -> null
+        } ?: return settings
+        return settings.copy(
+            tint = replacement.tint,
+            cardTint = replacement.cardTint,
+            panelTint = replacement.panelTint,
+            tintSaturation = replacement.tintSaturation,
+            tintStrength = replacement.tintStrength,
+        )
+    }
 
     /** Заводские параметры материала — для кнопки «Вернуть исходные». */
     fun defaultsFor(material: GlassMaterial): GlassSettings = when (material) {
@@ -278,7 +308,7 @@ object GlassPresets {
         GlassMaterial.CRYSTAL -> "Прозрачное стекло с выраженными бликами"
         GlassMaterial.FROSTED -> "Матовое стекло с сильным размытием"
         GlassMaterial.LITE -> "Минималистичное стекло с лёгкой прозрачностью"
-        GlassMaterial.PRISM -> "Радужные переливы и преломление"
+        GlassMaterial.PRISM -> "Перламутровые переливы и преломление"
     }
 
     /** Стабильный идентификатор встроенного профиля. */

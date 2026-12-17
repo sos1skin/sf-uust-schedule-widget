@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,11 +24,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -38,6 +41,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,10 +49,8 @@ import ru.uust.vr11.schedule.model.Lesson
 import ru.uust.vr11.schedule.model.ScheduleData
 import ru.uust.vr11.schedule.model.WidgetSettings
 import ru.uust.vr11.schedule.R
-import ru.uust.vr11.schedule.model.glass.LightDirection
-import ru.uust.vr11.schedule.ui.theme.AppGlassTheme
+import ru.uust.vr11.schedule.model.glass.GlassSettings
 import ru.uust.vr11.schedule.ui.theme.CardCorner
-import ru.uust.vr11.schedule.widget.CARD_GLASS_FILL
 import ru.uust.vr11.schedule.widget.DOT_INACTIVE_ALPHA
 import ru.uust.vr11.schedule.widget.DOT_SIZE_DP
 import ru.uust.vr11.schedule.widget.WIDE_GAP_DP
@@ -59,100 +61,68 @@ import ru.uust.vr11.schedule.widget.WIDGET_LAYOUT_HEIGHT_DP
 import ru.uust.vr11.schedule.widget.WIDGET_LAYOUT_WIDTH_DP
 import ru.uust.vr11.schedule.widget.WideType
 import ru.uust.vr11.schedule.widget.WidgetPalette
+import ru.uust.vr11.schedule.widget.WidgetSkin
 import ru.uust.vr11.schedule.widget.buildWidgetState
 import ru.uust.vr11.schedule.widget.isDenseHeight
+import ru.uust.vr11.schedule.widget.rememberWidgetFrame
+import ru.uust.vr11.schedule.widget.teacher.buildTeacherWidgetState
+import ru.uust.vr11.schedule.widget.teacher.teacherWidgetDetails
+import ru.uust.vr11.schedule.widget.teacher.teacherWidgetEmptyLabel
+import ru.uust.vr11.schedule.widget.teacher.teacherWidgetGroups
+import ru.uust.vr11.schedule.widget.teacher.teacherWidgetNoLessonsLabel
+import ru.uust.vr11.schedule.widget.teacher.teacherWidgetTime
+import ru.uust.vr11.schedule.widget.teacher.teacherWidgetTitle
 import ru.uust.vr11.schedule.widget.wideLayoutHeight
 import ru.uust.vr11.schedule.widget.wideLayoutWidth
 import ru.uust.vr11.schedule.widget.wideLeftWidth
 import ru.uust.vr11.schedule.widget.widgetBadgeText
+import ru.uust.vr11.schedule.widget.widgetFrameFallback
+import ru.uust.vr11.schedule.widget.widgetSmokeLayout
 import ru.uust.vr11.schedule.widget.widgetPaletteForPreview
 import ru.uust.vr11.schedule.widget.widgetTeacherColor
 import ru.uust.vr11.schedule.widget.widgetTimeRange
 import java.time.LocalTime
 
 /**
- * Превью виджета расписания — ровно в том виде, в каком он ляжет на рабочий стол.
+ * Предпросмотр виджета с общей для Glance палитрой, рамкой и состоянием.
+ * Подложка здесь условная: фактический цвет прозрачных пикселей зависит от
+ * обоев, а размер плитки на рабочем столе выбирает лаунчер.
  *
- * Это не «образец материала» и не нарисованная миниатюра: внутри вызывается
- * [buildWidgetState] и [widgetPaletteForPreview] — те же функции, что строят
- * настоящий виджет на Glance. Поэтому превью не может разойтись с рабочим
- * столом ни по цветам, ни по тому, какая пара считается текущей.
- *
- * Компонент общий для двух экранов: на вкладке «Виджет» он показывает настройки
- * виджета, на вкладке «Оформление» — то же самое, но при выбранном материале и
- * схеме. Раньше на экране оформления стояла плитка из карточек расписания, и
- * человек настраивал стекло, не видя главного результата — виджета.
- *
- * @param settings настройки виджета: тема, прозрачность, скругления
- * @param schedule расписание; `null` — показываются заглушки
- * @param compact уменьшенные отступы: для экрана оформления, где превью не
- *   должно занимать всю высоту
- * @param dark какая схема считается системной. По умолчанию — системная, как у
- *   самого виджета; экран оформления передаёт свой переключатель, потому что
- *   там светлый вариант можно смотреть в тёмной системе.
+ * [dark] задаёт системную схему для превью; экран оформления может выбрать
+ * другую для просмотра, не меняя установленную плитку.
  */
 @Composable
 fun WidgetSchedulePreview(
     settings: WidgetSettings,
     schedule: ScheduleData?,
+    glassSettings: GlassSettings?,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     dark: Boolean = isSystemInDarkTheme(),
 ) {
-    val glass = AppGlassTheme.current != null
-
-    // Тёмная ли схема — нужно для подложки-«обоев» под превью: на тёмной это
-    // пятно света, на светлой его быть не должно.
     val darkScheme = dark
-
-    // Цвета берутся из той же функции, что и у настоящего виджета: превью не
-    // может разойтись с рабочим столом.
-    //
-    // Схема сюда приходит не из `MaterialTheme`: виджет на обоях живёт по
-    // цветам системы (`GlanceTheme` → `system_accent*`/`system_neutral*`), а
-    // схема приложения — своя, со своим акцентом. Раньше превью брало вторую,
-    // и при теме виджета «как в системе» показывало не то, что окажется на
-    // рабочем столе.
     val context = LocalContext.current
-    val colors = widgetPaletteForPreview(
-        settings = settings,
-        context = context,
-        dark = dark,
-        glass = AppGlassTheme.current?.settings,
-    )
-    val outerRadius = settings.cornerRadius.dp
-    val cardRadius = settings.cardCornerRadius.dp.coerceAtLeast(0.dp)
+    val colors = widgetPaletteForPreview(settings, context, dark, glassSettings)
+    val skin = WidgetSkin.of(settings, colors)
+    val outerRadius = skin.outerRadius
+    val cardRadius = skin.cardRadius
 
     // Единая точка правды: то же состояние, что строит сам виджет.
-    val state = remember(schedule, settings) {
-        schedule?.let { buildWidgetState(groupName = it.groupName, data = it, settings = settings) }
+    val teacherSnapshot = rememberTeacherWidgetPreview()
+    val state = remember(schedule, settings, teacherSnapshot) {
+        if (teacherSnapshot != null) buildTeacherWidgetState(teacherSnapshot, settings)
+        else schedule?.let { buildWidgetState(groupName = it.groupName, data = it, settings = settings) }
     }
+    val teacherState = state?.takeIf { it.teacherMode }
+    val hasFocus = teacherState == null || teacherState.focusLesson != null
     val focus = state?.focusLesson ?: PREVIEW_LESSONS[0]
+    val focusSubject = if (teacherState != null && !hasFocus) teacherWidgetNoLessonsLabel(teacherState) else focus.subject
     val upcoming = state?.nextLessons ?: PREVIEW_NEXT
     val capsHeader = state?.capsHeader ?: "СЛЕДУЮЩАЯ ПАРА"
     val groupName = state?.groupName?.takeIf { it.isNotBlank() } ?: "VR11"
     val dayLabel = state?.relativeDayLabel?.takeIf { it.isNotBlank() } ?: "Сегодня"
     val dotCount = state?.lessons?.size?.takeIf { it > 0 } ?: 4
     val brightDots = state?.brightDots ?: 2
-
-    // Параметры света и кромки — из настроек, а не из констант.
-    //
-    // Раньше рамка превью была зашита тремя белыми ступенями. Из-за этого
-    // человек двигал ползунок «Блик» или «Кромка», и на превью не менялось
-    // ничего: настройка выглядела сломанной, хотя виджет на рабочем столе уже
-    // перерисовался. Теперь здесь те же поля и те же формулы, что читает
-    // настоящий виджет в `buildGlassBackground`: блик сверху гаснет к 75 %
-    // высоты, кромка светится снизу.
-    val light = AppGlassTheme.current?.settings
-    val lighting = light?.lightingEnabled ?: false
-    val highlightAlpha = if (lighting) (light?.highlight ?: 0) / 100f else 0f
-    val rimAlpha = if (lighting) (light?.rimLight ?: 0) / 100f else 0f
-    val lightColor = Color(light?.lightColor ?: 0xFFFFFFFF)
-    val edgeWidth = if (glass) (light?.borderWidth ?: 1).dp else 1.dp
-    val edgeAlpha = if (glass) (light?.borderOpacity ?: 30) / 100f else 1f
-    val lightDirection = light?.lightDirection ?: LightDirection.TOP_LEFT
-    val sheen = sheenBrush(color = lightColor, alpha = highlightAlpha, direction = lightDirection)
-    val rim = rimBrush(color = lightColor, alpha = rimAlpha, direction = lightDirection)
 
     // Одна фраза вместо восьми: без этого сервис чтения с экрана обходил каждую
     // мелкую подпись виджета по отдельности («СЛЕДУЮЩАЯ ПАРА», «VR11», «↻»,
@@ -161,9 +131,22 @@ fun WidgetSchedulePreview(
     // состояния, поэтому оно и читается как одно описание.
     val previewDescription = buildString {
         append("Предпросмотр виджета. ")
+        if (teacherState != null && !teacherState.hasData) {
+            append(teacherWidgetEmptyLabel(teacherState))
+            return@buildString
+        }
+        if (teacherState != null) {
+            append(teacherWidgetTitle(teacherState))
+            append(". ")
+        }
         append(capsHeader.lowercase().replaceFirstChar { it.uppercase() })
         append(": ")
-        append(focus.subject)
+        append(focusSubject)
+        if (!hasFocus) return@buildString
+        if (teacherState != null && focus.groups.isNotEmpty()) {
+            append(", ")
+            append(teacherWidgetGroups(focus))
+        }
         if (focus.type.isNotBlank() || focus.cabinet.isNotBlank()) {
             append(", ")
             append(listOf(focus.type, focus.cabinet).filter { it.isNotBlank() }.joinToString(", "))
@@ -203,15 +186,15 @@ fun WidgetSchedulePreview(
                 brush = Brush.verticalGradient(
                     colorStops = if (darkScheme) {
                         arrayOf(
-                            0.00f to Color(0xFF2E3542).copy(alpha = 0f),
-                            0.50f to Color(0xFF2E3542),
-                            1.00f to Color(0xFF2E3542).copy(alpha = 0f),
+                            0.00f to Color(0xFF393630).copy(alpha = 0f),
+                            0.50f to Color(0xFF393630),
+                            1.00f to Color(0xFF393630).copy(alpha = 0f),
                         )
                     } else {
                         arrayOf(
-                            0.00f to Color(0xFFC9D4E4).copy(alpha = 0f),
-                            0.50f to Color(0xFFC9D4E4),
-                            1.00f to Color(0xFFC9D4E4).copy(alpha = 0f),
+                            0.00f to Color(0xFFD7CFC0).copy(alpha = 0f),
+                            0.50f to Color(0xFFD7CFC0),
+                            1.00f to Color(0xFFD7CFC0).copy(alpha = 0f),
                         )
                     },
                 ),
@@ -251,50 +234,43 @@ fun WidgetSchedulePreview(
                     fontScale = density.fontScale,
                 ),
             ) {
+                val smokeLayout = if (colors.smoke == null) null else widgetSmokeLayout(
+                    WIDGET_LAYOUT_WIDTH, skin, wide = true,
+                    hasData = teacherState?.hasData != false,
+                    nextLessons = upcoming.size, teacherMode = teacherState != null,
+                )
+                val bitmap = rememberWidgetFrame(
+                    DpSize(WIDGET_4X2_WIDTH, WIDGET_4X2_HEIGHT),
+                    LocalDensity.current.density,
+                    colors,
+                    skin,
+                    smokeLayout,
+                )
+                val frame = if (bitmap != null) {
+                    val painter = remember(bitmap) { BitmapPainter(bitmap.asImageBitmap()) }
+                    Modifier.paint(painter, sizeToIntrinsics = false, contentScale = ContentScale.FillBounds)
+                } else {
+                    val shape = RoundedCornerShape(outerRadius)
+                    Modifier.background(widgetFrameFallback(colors), shape)
+                        .border(skin.borderWidth, skin.borderColor, shape)
+                }
                 Row(
-                    modifier = Modifier
-                        .size(
-                            width = WIDGET_4X2_WIDTH,
-                            height = WIDGET_4X2_HEIGHT,
-                        )
+                    modifier = Modifier.size(WIDGET_4X2_WIDTH, WIDGET_4X2_HEIGHT)
                         .clip(RoundedCornerShape(outerRadius))
-                        // Порядок слоёв повторяет настоящий виджет: подложка, поверх неё
-                        // блик и нижняя кромка, и только потом содержимое. Если блик
-                        // положить сверху текста, он поднимет яркость подложки под
-                        // буквами и уронит контраст ровно там, где его и так мало.
-                        .background(colors.background, RoundedCornerShape(outerRadius))
-                        .drawBehind {
-                            if (highlightAlpha > 0.01f) {
-                                drawRect(brush = sheen)
-                            }
-                            if (rimAlpha > 0.01f) {
-                                drawRect(brush = rim)
-                            }
-                        }
-                        // В стекле кромка рисуется последней: она лежит на самом краю и
-                        // её плотность задаёт ползунок «Кромка». В Material 3 — ровная
-                        // рамка прежней толщины.
-                        .then(
-                            if (glass && edgeWidth > 0.dp && edgeAlpha > 0.01f) {
-                                Modifier.border(
-                                    width = edgeWidth,
-                                    brush = edgeBrush(color = lightColor, alpha = edgeAlpha, direction = lightDirection),
-                                    shape = RoundedCornerShape(outerRadius),
-                                )
-                            } else if (!glass) {
-                                Modifier
-                                    .background(colors.cardBorder, RoundedCornerShape(outerRadius))
-                                    .padding(1.dp)
-                                    .background(colors.background, RoundedCornerShape(outerRadius))
-                            } else {
-                                Modifier
-                            },
-                        )
-                        // Отступ ровно как у виджета в широком режиме: 12 dp плюс
-                        // толщина кромки. Раньше здесь стояли 8/10 dp — ещё одно
-                        // расхождение с рабочим столом.
-                        .padding(edgeWidth + 12.dp),
+                        .then(frame)
+                        .padding(skin.borderWidth + 12.dp),
                 ) {
+                    if (teacherState != null && !teacherState.hasData) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            WidgetText(
+                                text = teacherWidgetEmptyLabel(teacherState),
+                                fontSize = 11.sp,
+                                color = colors.onSurface,
+                                maxLines = 2,
+                            )
+                        }
+                        return@Row
+                    }
                     /* ---------- Левая колонка: главная пара ---------- */
                     // Ширина считается от `LocalSize`, а не от размера ячейки:
                     // ровно так же поступает `WideLayout` в самом виджете.
@@ -305,7 +281,7 @@ fun WidgetSchedulePreview(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WidgetText(
-                                text = capsHeader,
+                                text = teacherState?.let(::teacherWidgetTitle) ?: capsHeader,
                                 modifier = Modifier.weight(1f),
                                 fontSize = WideType.caps(WIDGET_DENSE).sp,
                                 fontWeight = FontWeight.Bold,
@@ -313,13 +289,15 @@ fun WidgetSchedulePreview(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            WidgetText(
-                                text = groupName,
-                                fontSize = 8.sp,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            if (teacherState == null) {
+                                WidgetText(
+                                    text = groupName,
+                                    fontSize = 8.sp,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
                             // Та же векторная иконка и того же размера, что в
                             // виджете. Раньше здесь стоял текстовый «↻» в 10 sp:
                             // символ другого рисунка и другого кегля, из-за чего
@@ -335,7 +313,7 @@ fun WidgetSchedulePreview(
                         Spacer(modifier = Modifier.height(if (WIDGET_DENSE) 4.dp else 6.dp))
 
                         WidgetText(
-                            text = focus.subject,
+                            text = focusSubject,
                             fontSize = WideType.subject(WIDGET_DENSE).sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.onSurface,
@@ -343,15 +321,24 @@ fun WidgetSchedulePreview(
                             overflow = TextOverflow.Ellipsis,
                         )
 
-                        Spacer(modifier = Modifier.height(4.dp))
+                        if (hasFocus) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            PreviewBadge(
+                                text = previewBadge(focus),
+                                palette = colors,
+                                cardRadius = cardRadius,
+                            )
+                        }
 
-                        PreviewBadge(
-                            text = previewBadge(focus),
-                            palette = colors,
-                            cardRadius = cardRadius,
-                        )
-
-                        if (settings.showTeacher && focus.teacher.isNotBlank()) {
+                        if (teacherState != null && hasFocus && focus.groups.isNotEmpty()) {
+                            WidgetText(
+                                text = teacherWidgetGroups(focus),
+                                fontSize = 9.sp,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else if (teacherState == null && settings.showTeacher && focus.teacher.isNotBlank()) {
                             Spacer(modifier = Modifier.height(3.dp))
                             WidgetText(
                                 text = focus.teacher,
@@ -370,15 +357,16 @@ fun WidgetSchedulePreview(
                         // Время прижимается к низу колонки — как в виджете.
                         Spacer(modifier = Modifier.weight(1f))
 
-                        WidgetText(
-                            text = previewTime(focus),
-                            fontSize = WideType.time(WIDGET_DENSE).sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                        )
-
-                        Spacer(modifier = Modifier.height(2.dp))
+                        if (hasFocus) {
+                            WidgetText(
+                                text = previewTime(focus),
+                                fontSize = WideType.time(WIDGET_DENSE).sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WidgetText(
@@ -388,7 +376,7 @@ fun WidgetSchedulePreview(
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                             )
-                            PreviewDots(count = dotCount, bright = brightDots, palette = colors)
+                            PreviewDots(count = teacherState?.lessons?.size ?: dotCount, bright = brightDots, palette = colors)
                         }
                     }
 
@@ -399,18 +387,17 @@ fun WidgetSchedulePreview(
                     // до низа плитки. В стекле у неё нет своей рамки: снаружи уже есть
                     // кромка, и вторая линия рядом с ней читалась как ошибка вёрстки.
                     // Вместо рамки — лёгкая подложка из общей с виджетом константы.
-                    val cardModifier = if (glass) {
-                        Modifier.background(
-                            color = CARD_GLASS_FILL,
-                            shape = RoundedCornerShape(cardRadius),
-                        )
+                    val cardModifier = if (colors.smoke != null) {
+                        Modifier
+                    } else if (skin.cardBorderWidth == 0.dp) {
+                        Modifier.background(skin.cardFill, RoundedCornerShape(cardRadius))
                     } else {
                         Modifier
-                            .background(colors.cardBorder, RoundedCornerShape(cardRadius))
-                            .padding(1.dp)
+                            .background(skin.cardBorderColor, RoundedCornerShape(cardRadius))
+                            .padding(skin.cardBorderWidth)
                             .background(
-                                colors.cardFill,
-                                RoundedCornerShape((cardRadius - 1.dp).coerceAtLeast(0.dp)),
+                                skin.cardFill,
+                                RoundedCornerShape((cardRadius - skin.cardBorderWidth).coerceAtLeast(0.dp)),
                             )
                     }
 
@@ -444,23 +431,33 @@ fun WidgetSchedulePreview(
                                     .fillMaxWidth()
                                     .padding(top = 4.dp, bottom = 4.dp, end = 6.dp),
                             ) {
-                                Row(modifier = Modifier.fillMaxWidth()) {
+                                if (teacherState != null) {
                                     WidgetText(
-                                        text = lesson.startLabel,
+                                        text = teacherWidgetTime(lesson),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = colors.primary,
                                         maxLines = 1,
                                     )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    WidgetText(
-                                        text = lesson.cabinet,
-                                        fontSize = 10.sp,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
+                                } else {
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        WidgetText(
+                                            text = lesson.startLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.primary,
+                                            maxLines = 1,
+                                        )
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        WidgetText(
+                                            text = lesson.cabinet,
+                                            fontSize = 10.sp,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
                                 WidgetText(
                                     text = lesson.subject,
                                     modifier = Modifier.fillMaxWidth(),
@@ -470,6 +467,15 @@ fun WidgetSchedulePreview(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (teacherState != null && teacherWidgetDetails(lesson).isNotBlank()) {
+                                    WidgetText(
+                                        text = teacherWidgetDetails(lesson),
+                                        fontSize = 9.sp,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -591,65 +597,6 @@ private fun previewTime(lesson: Lesson): String = widgetTimeRange(lesson)
 
 /** «Пр • 305-ФМИТ» — как badgeText в виджете. */
 private fun previewBadge(lesson: Lesson): String = widgetBadgeText(lesson)
-
-/**
- * Блик по стеклу — сверху вниз, как в настоящем виджете.
- *
- * Направление берётся из [LightDirection]: при свете снизу блик приходит с
- * нижней грани. Ступени повторяют `buildGlassBackground`, поэтому превью и
- * рабочий стол показывают одну и ту же силу света.
- */
-private fun sheenBrush(color: Color, alpha: Float, direction: LightDirection): Brush {
-    val a = alpha.coerceIn(0f, 1f)
-    val stops = arrayOf(
-        0.00f to color.copy(alpha = a * 0.30f),
-        0.35f to color.copy(alpha = a * 0.08f),
-        1.00f to color.copy(alpha = 0f),
-    )
-    val fromTop = direction.y <= 0f
-    return Brush.verticalGradient(
-        colorStops = if (fromTop) stops else stops.reversedArray(),
-    )
-}
-
-/**
- * Нижняя кромка: слабый отражённый свет, он «отрывает» стекло от обоев.
- *
- * Плотность — из ползунка «Кромка», поэтому её видно на превью сразу.
- */
-private fun rimBrush(color: Color, alpha: Float, direction: LightDirection): Brush {
-    val a = alpha.coerceIn(0f, 1f)
-    val stops = arrayOf(
-        0.00f to color.copy(alpha = a * 0.10f),
-        1.00f to color.copy(alpha = 0f),
-    )
-    // Свет снизу — значит и отражение у нижней грани сильнее.
-    val fromBottom = direction.y > 0f
-    return Brush.verticalGradient(
-        colorStops = if (fromBottom) stops else stops.reversedArray(),
-    )
-}
-
-/**
- * Кромка по периметру: ярче со стороны источника света.
- *
- * Не путать с [rimBrush]: там отражённый свет на подложке, здесь — сама
- * граница стекла, и её толщину задаёт `borderWidth`.
- */
-private fun edgeBrush(color: Color, alpha: Float, direction: LightDirection): Brush {
-    val a = alpha.coerceIn(0f, 1f)
-    val colors = listOf(
-        color.copy(alpha = a),
-        color.copy(alpha = a * 0.45f),
-        color.copy(alpha = a * 0.12f),
-    )
-    val fromTopLeft = direction.x <= 0f && direction.y <= 0f
-    return Brush.linearGradient(
-        colors = if (fromTopLeft) colors else colors.reversed(),
-        start = Offset.Zero,
-        end = Offset.Infinite,
-    )
-}
 
 /**
  * Размер плитки 4×2 и размер её раскладки — из общих с виджетом констант.

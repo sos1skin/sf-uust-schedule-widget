@@ -30,7 +30,7 @@ import ru.uust.vr11.schedule.model.theme.ThemeSettings
 object ThemeJson {
 
     /** Текущая версия формата. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     // ---- Чтение ----
 
@@ -65,7 +65,9 @@ object ThemeJson {
 
         return ThemeSettings(
             mode = mode,
-            glass = glass,
+            glass = if (root.optInt("v", 1) < 2 && defaults.builtInProfiles.any { it.id == activeId } &&
+                profiles.none { it.id == activeId && !it.builtIn }
+            ) GlassPresets.migrateLegacyTint(glass) else glass,
             activeProfileId = activeId,
             profiles = profiles,
         ).normalized()

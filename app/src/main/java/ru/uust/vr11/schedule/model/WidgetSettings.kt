@@ -8,6 +8,9 @@ enum class WidgetTheme {
     LIGHT,
 }
 
+/** Отделка рабочего стола не меняет тему экранов приложения. */
+enum class WidgetFinish { APP_THEME, FROSTED_SMOKE }
+
 /**
  * Настройки внешнего вида виджета, которые пользователь меняет на главном экране.
  * Хранятся в DataStore, читаются виджетом при каждой отрисовке.
@@ -22,7 +25,17 @@ data class WidgetSettings(
     val showTeacher: Boolean = true,
     /** Показывать номера пар («1.», «2.»). */
     val showLessonNumbers: Boolean = false,
+    val finish: WidgetFinish = WidgetFinish.APP_THEME,
+    val smokeOpacity: Int = SMOKE_DEFAULT_OPACITY,
 ) {
+    /** Слайдер относится только к выбранному профилю. */
+    val visibleOpacity: Int
+        get() = if (finish == WidgetFinish.FROSTED_SMOKE) smokeOpacity else backgroundOpacity
+
+    fun withVisibleOpacity(value: Int): WidgetSettings =
+        if (finish == WidgetFinish.FROSTED_SMOKE) copy(smokeOpacity = snapOpacity(value))
+        else copy(backgroundOpacity = snapOpacity(value))
+
     /**
      * Скругление внутренних карточек — 3/4 от внешнего радиуса, без верхнего предела:
      * так внутренний и внешний контуры остаются концентричными при любом значении
@@ -43,6 +56,7 @@ data class WidgetSettings(
         const val OPACITY_MIN = 20
         const val OPACITY_MAX = 100
         const val OPACITY_STEP = 10
+        const val SMOKE_DEFAULT_OPACITY = 40
 
         /** Допустимые значения ползунка скругления: 0, 1, 2 … 28. */
         val CORNER_VALUES: List<Int> =

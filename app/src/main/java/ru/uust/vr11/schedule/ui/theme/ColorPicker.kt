@@ -1,6 +1,10 @@
 package ru.uust.vr11.schedule.ui.theme
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -12,11 +16,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -36,9 +44,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import ru.uust.vr11.schedule.ui.glass.GlassButton
-import ru.uust.vr11.schedule.ui.glass.GlassDialog
 import ru.uust.vr11.schedule.ui.glass.GlassText
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -67,111 +76,113 @@ fun GlassColorPickerDialog(
 
     // Ручной ввод hex: позволяет вставить точный цвет из макета.
     var hex by rememberSaveable(title, initial) { mutableStateOf(argbToHex(initial)) }
-    var hexError by remember { mutableStateOf(false) }
+    val parsedHex = parseHex(hex)
+    val current = parsedHex ?: hsvToArgb(hue, saturation, value)
 
-    val current = hsvToArgb(hue, saturation, value)
-
-    GlassDialog(
-        onDismissRequest = onDismiss,
-        title = { GlassText(text = title, style = MaterialTheme.typography.titleMedium) },
-        buttons = {
-            GlassButton(onClick = onDismiss) { Text("Отмена") }
-            Spacer(modifier = Modifier.width(8.dp))
-            GlassButton(
-                onClick = {
-                    onConfirm(
-                        if (hexError) current else (parseHex(hex) ?: current),
-                    )
-                },
-                primary = true,
-            ) { Text("Готово") }
-        },
-    ) {
-        // Предпросмотр и текущее значение.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(current))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                GlassText(text = argbToHex(current), style = MaterialTheme.typography.bodyMedium)
-                GlassText(
-                    text = "Нажмите на поле, чтобы выбрать цвет",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Поле насыщенности и яркости.
-        SaturationValueField(
-            hue = hue,
-            saturation = saturation,
-            value = value,
-            onChange = { s, v ->
-                saturation = s
-                value = v
-                hex = argbToHex(hsvToArgb(hue, s, v))
-                hexError = false
-            },
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(text = "Оттенок", style = MaterialTheme.typography.labelMedium)
-        Slider(
-            value = hue,
-            onValueChange = {
-                hue = it
-                hex = argbToHex(hsvToArgb(it, saturation, value))
-                hexError = false
-            },
-            valueRange = 0f..360f,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Готовые оттенки: у настройки цвета тонкая задача — «сделать чуть
-        // холоднее», и подбирать её ползунками каждый раз долго.
-        ColorSwatchRow(
-            selected = current,
-            onPick = { picked ->
-                val pickedHsv = argbToHsv(picked)
-                hue = pickedHsv[0]
-                saturation = pickedHsv[1]
-                value = pickedHsv[2]
-                hex = argbToHex(picked)
-                hexError = false
-            },
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        OutlinedTextField(
-            value = hex,
-            onValueChange = { input ->
-                hex = input.uppercase().take(7)
-                hexError = parseHex(hex) == null
-            },
-            singleLine = true,
-            label = { Text("HEX") },
-            isError = hexError,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (hexError) {
-            GlassText(
-                text = "Формат: #RRGGBB",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+    fun selectColor(color: Long) {
+        val hsv = argbToHsv(color)
+        hue = hsv[0]
+        saturation = hsv[1]
+        value = hsv[2]
     }
+
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = { parsedHex?.let(onConfirm) },
+                enabled = parsedHex != null,
+            ) { Text("Применить") }
+        },
+        containerColor = colors.surfaceContainerHigh,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurfaceVariant,
+        text = {
+            Column(modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                // Предпросмотр и текущее значение.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(current))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        GlassText(text = argbToHex(current), style = MaterialTheme.typography.bodyMedium)
+                        GlassText(
+                            text = "Нажмите на поле, чтобы выбрать цвет",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Поле насыщенности и яркости.
+                SaturationValueField(
+                    hue = hue,
+                    saturation = saturation,
+                    value = value,
+                    onChange = { s, v ->
+                        saturation = s
+                        value = v
+                        hex = argbToHex(hsvToArgb(hue, s, v))
+                    },
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(text = "Оттенок", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = hue,
+                    onValueChange = {
+                        hue = it
+                        hex = argbToHex(hsvToArgb(it, saturation, value))
+                    },
+                    valueRange = 0f..360f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Готовые оттенки: у настройки цвета тонкая задача — «сделать чуть
+                // холоднее», и подбирать её ползунками каждый раз долго.
+                ColorSwatchRow(
+                    selected = current,
+                    onPick = { picked ->
+                        selectColor(picked)
+                        hex = argbToHex(picked)
+                    },
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = hex,
+                    onValueChange = { input ->
+                        hex = input.trim().uppercase().take(32)
+                        parseHex(hex)?.let(::selectColor)
+                    },
+                    singleLine = true,
+                    label = { Text("HEX") },
+                    isError = parsedHex == null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (parsedHex == null) {
+                    GlassText(
+                        text = "Формат: #RRGGBB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+    )
 }
 
 /**
@@ -250,29 +261,27 @@ fun ColorSwatchRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PRESET_SWATCHES.forEach { color ->
-            val argb = color.argb()
+            val argb = color.argb().toLong() and 0xFFFFFFFFL
+            val isSelected = selected == argb
             Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .border(
-                        width = if (abs(selected.toInt()) == argb) 2.dp else 1.dp,
-                        color = if (abs(selected.toInt()) == argb) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
+                modifier = Modifier.size(48.dp)
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(argb) })
+                    .semantics { contentDescription = argbToHex(argb) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(28.dp).clip(CircleShape).background(color).border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else
+                            MaterialTheme.colorScheme.outlineVariant,
                         shape = CircleShape,
-                    )
-                    .pointerInput(argb) {
-                        detectTapGestures { onPick(argb.toLong() and 0xFFFFFFFFL) }
-                    },
-            )
+                    ),
+                )
+            }
         }
     }
 }

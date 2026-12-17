@@ -131,6 +131,7 @@ private fun BubbleDialogContent(
     var target by remember { mutableStateOf(Rect.Zero) }
     var closing by remember { mutableStateOf(false) }
 
+    val reduceMotion = LocalMotionPreference.current.reduceMotion
     val close: () -> Unit = {
         if (!closing) {
             closing = true
@@ -139,7 +140,8 @@ private fun BubbleDialogContent(
                 // ждать, но обрывать «пузырь» на середине тоже нельзя.
                 progress.animateTo(
                     targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+                    animationSpec = if (reduceMotion) tween(0) else
+                        spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
                 )
                 onDismissRequest()
             }
@@ -151,7 +153,6 @@ private fun BubbleDialogContent(
     // отключает в первую очередь. При выключенных анимациях окно появляется
     // сразу в конечном виде: подмены кадра нет, потому что затемнение и панель
     // встают одним кадром.
-    val reduceMotion = LocalMotionPreference.current.reduceMotion
 
     LaunchedEffect(Unit) {
         progress.animateTo(
@@ -270,7 +271,7 @@ private fun BubbleSurface(anchor: Rect, target: Rect, progress: Float) {
         val backdrop = LocalGlassBackdrop.current
         val offset = rememberBackdropOffset()
         val shape = RoundedCornerShape(with(density) { corner.toDp() })
-        val paint = glass.paintFor(GlassLevel.DIALOG, backdrop.backdrop)
+        val paint = glass.paintFor(GlassLevel.DIALOG, backdrop)
         Modifier
             .trackBackdrop(offset, backdrop.rootInRoot)
             .glass(paint, shape, offset = offset)

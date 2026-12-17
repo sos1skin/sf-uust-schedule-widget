@@ -1,7 +1,11 @@
 package ru.uust.vr11.schedule.widget
 
 import ru.uust.vr11.schedule.domain.ScheduleLogic
+import ru.uust.vr11.schedule.domain.SelectedDay
+import ru.uust.vr11.schedule.model.Campus
+import ru.uust.vr11.schedule.model.DaySchedule
 import ru.uust.vr11.schedule.model.ScheduleData
+import ru.uust.vr11.schedule.model.WeekOffset
 import ru.uust.vr11.schedule.model.WidgetSettings
 import java.time.LocalDateTime
 
@@ -20,8 +24,18 @@ fun buildWidgetState(
 ): WidgetUiState {
     if (data == null) return WidgetUiState.empty(groupName, settings)
 
-    val selected = ScheduleLogic.selectDay(data, now)
-        ?: return WidgetUiState.empty(groupName, settings)
+    val today = now.toLocalDate()
+    val candidate = ScheduleLogic.selectDay(data, now)
+    val selected = if (data.campus == Campus.NEFTEKAMSK && (candidate == null || candidate.day.date < today)) {
+        // Опубликованная пустая неделя отличается от отсутствия данных.
+        // Исторический кэш никогда не показывается как «Следующая пара».
+        if (!data.relativeTo(WeekOffset.current(today)).hasWeek(0)) {
+            return WidgetUiState.empty(groupName, settings)
+        }
+        SelectedDay(
+            DaySchedule(today, ScheduleLogic.formatShortWeekday(today), emptyList()), isToday = true,
+        )
+    } else candidate ?: return WidgetUiState.empty(groupName, settings)
 
     val lessons = selected.day.lessons
     val highlight = ScheduleLogic.highlightIndex(lessons, now, selected.isToday)

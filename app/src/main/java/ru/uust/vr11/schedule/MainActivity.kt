@@ -1,7 +1,7 @@
 package ru.uust.vr11.schedule
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -14,20 +14,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import ru.uust.vr11.schedule.ui.AppShell
 import ru.uust.vr11.schedule.ui.SetupViewModel
+import ru.uust.vr11.schedule.ui.theme.AppGlassTheme
 import ru.uust.vr11.schedule.ui.theme.AppTheme
 import ru.uust.vr11.schedule.ui.update.UpdateDialog
 import ru.uust.vr11.schedule.ui.update.UpdateUiState
 import ru.uust.vr11.schedule.ui.update.UpdateViewModel
 import ru.uust.vr11.schedule.widget.ScheduleUpdateWorker
-import ru.uust.vr11.schedule.widget.ScheduleWidgetReceiver
+import ru.uust.vr11.schedule.widget.WidgetSystemColors
 
 /**
  * Главный экран: выбор факультета и группы, предпросмотр расписания.
@@ -40,33 +46,51 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: SetupViewModel by viewModels()
     private val updateViewModel: UpdateViewModel by viewModels()
+    private val openTeacherScheduleRequest = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            handleWidgetIntent(intent)
+        } else {
+            openTeacherScheduleRequest.intValue = savedInstanceState.getInt(STATE_TEACHER_WIDGET_REQUEST)
+        }
 
         // Периодическое обновление раз в 3 часа (идемпотентно)
         ScheduleUpdateWorker.enqueuePeriodic(this)
+        WidgetSystemColors.observe(this, refreshOnStart = true)
 
+        // Стабильный поток темы не пересобирает весь экран при обновлении расписания.
+        val initialTheme = viewModel.state.value.themeSettings
+        val themeUpdates = viewModel.state.map { it.themeSettings }.distinctUntilChanged()
         setContent {
-            // Оформление читается из DataStore: смена темы не требует перезапуска,
-            // а до первой эмиссии показывается Material 3 — как у существующих
-            // пользователей, чтобы обновление не меняло интерфейс неожиданно.
-            val themeState by viewModel.state.collectAsStateWithLifecycle()
-
-            AppTheme(
-                theme = themeState.themeSettings,
-                darkTheme = isSystemInDarkTheme(),
-            ) {
+            val theme by themeUpdates.collectAsStateWithLifecycle(initialValue = initialTheme)
+            val dark = isSystemInDarkTheme()
+            AppTheme(theme = theme, darkTheme = dark) {
+                val scheme = MaterialTheme.colorScheme
+                val backdrop = AppGlassTheme.current?.backdrop
+                val statusColor = (backdrop?.top ?: scheme.background).toArgb()
+                val navColor = when {
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 && !dark -> 0xFF151516.toInt()
+                    else -> (backdrop?.bottom ?: scheme.surface).toArgb()
+                }
+                LaunchedEffect(statusColor, navColor, dark) {
+                    window.statusBarColor = statusColor
+                    window.navigationBarColor = navColor
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !dark
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            isAppearanceLightNavigationBars = !dark
+                        }
+                    }
+                }
                 Surface(
-                    color = if (themeState.themeSettings.isGlass) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
+                    color = if (backdrop != null) Color.Transparent else scheme.background,
+                    contentColor = scheme.onSurface,
                 ) {
                     AppShell(
                         viewModel = viewModel,
-                        onAddWidget = ::requestPinWidget,
+                        openTeacherScheduleRequest = openTeacherScheduleRequest.intValue,
                     )
 
                     UpdateHost(updateViewModel)
@@ -75,12 +99,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestPinWidget() {
-        val manager = getSystemService(AppWidgetManager::class.java) ?: return
-        val provider = ComponentName(this, ScheduleWidgetReceiver::class.java)
-        if (manager.isRequestPinAppWidgetSupported) {
-            manager.requestPinAppWidget(provider, null, null)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(STATE_TEACHER_WIDGET_REQUEST, openTeacherScheduleRequest.intValue)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun handleWidgetIntent(intent: Intent?) {
+        if (intent?.action == ACTION_OPEN_TEACHER_SCHEDULE) {
+            openTeacherScheduleRequest.intValue++
         }
+    }
+
+    companion object {
+        internal const val ACTION_OPEN_TEACHER_SCHEDULE = "ru.uust.vr11.schedule.OPEN_TEACHER_SCHEDULE"
+        private const val STATE_TEACHER_WIDGET_REQUEST = "open_teacher_schedule_request"
     }
 }
 

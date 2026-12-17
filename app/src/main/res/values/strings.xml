@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">Расписание СФ УУНиТ</string>
-    <string name="widget_label">Расписание СФ УУНиТ</string>
-    <string name="widget_description">Расписание пар выбранной группы на текущий или следующий учебный день</string>
+    <string name="app_name">Расписание УУНиТ</string>
+    <string name="widget_label">Расписание УУНиТ</string>
+    <string name="widget_description">Расписание пар выбранной группы или преподавателя</string>
 
     <!-- Превью в окне «Добавить на главный экран» -->
     <!-- «VR11» — название группы, а не опечатка -->

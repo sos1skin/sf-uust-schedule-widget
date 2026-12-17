@@ -6,7 +6,7 @@ package ru.uust.vr11.schedule.model.glass
  * Каждый вариант — не только «набор параметров по умолчанию», но и собственный
  * характер отрисовки (см. [GlassPresets]): Crystal почти не матирует фон, Frosted
  * наоборот сильно его размывает и подмешивает молочный слой, Lite оставляет
- * только тонкую вуаль, Prism добавляет радужные переливы.
+ * только тонкую вуаль, Prism добавляет перламутровые переливы.
  */
 enum class GlassMaterial {
     CRYSTAL,
@@ -146,11 +146,11 @@ data class GlassSettings(
     val highlightSoftness: Int = 50,
 
     // ---- Цвет ----
-    val tint: Long = 0xFF7FB4FF,
-    val cardTint: Long = 0xFF9CC2FF,
-    val panelTint: Long = 0xFF6FA6F0,
-    val tintSaturation: Int = 45,
-    val tintStrength: Int = 30,
+    val tint: Long = 0xFFE8E6E1,
+    val cardTint: Long = 0xFFF5F3EE,
+    val panelTint: Long = 0xFFEEECE7,
+    val tintSaturation: Int = 6,
+    val tintStrength: Int = 14,
 
     // ---- Геометрия ----
     val cardCorner: Int = 20,

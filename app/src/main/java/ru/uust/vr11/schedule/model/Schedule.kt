@@ -25,6 +25,8 @@ data class Lesson(
     val teacher: String,
     val start: LocalTime,
     val end: LocalTime,
+    /** Группы преподавательской пары. Для студенческого расписания не заполняются. */
+    val groups: List<String> = emptyList(),
 ) {
     val startLabel: String get() = formatTime(start)
     val endLabel: String get() = formatTime(end)
@@ -54,6 +56,9 @@ data class ScheduleData(
     val weeks: Map<Int, List<DaySchedule>>,
     val groupId: Int = 0,
     val groupName: String = "",
+    val campus: Campus = Campus.STERLITAMAK,
+    val groupKey: String = groupId.toString(),
+    val referenceMonday: LocalDate? = null,
 ) {
     /**
      * Одна неделя как набор дней — удобно для тестов и для мест, где неделя
@@ -64,11 +69,15 @@ data class ScheduleData(
         days: List<DaySchedule>,
         groupId: Int = 0,
         groupName: String = "",
+        campus: Campus = Campus.STERLITAMAK,
+        groupKey: String = groupId.toString(),
     ) : this(
         updatedAt = updatedAt,
         weeks = if (days.isEmpty()) emptyMap() else mapOf(0 to days),
         groupId = groupId,
         groupName = groupName,
+        campus = campus,
+        groupKey = groupKey,
     )
 
     /** Все загруженные дни, по возрастанию даты. */
@@ -77,6 +86,14 @@ data class ScheduleData(
     }
 
     fun dayFor(date: LocalDate): DaySchedule? = days.firstOrNull { it.date == date }
+
+    /** Кэш может жить дольше календарной недели. Пустые недели тоже сдвигаются. */
+    internal fun relativeTo(reference: LocalDate): ScheduleData {
+        val old = referenceMonday ?: return this
+        if (old == reference) return this
+        val shift = WeekOffset.of(old, reference)
+        return copy(weeks = weeks.mapKeys { (offset, _) -> offset + shift }, referenceMonday = reference)
+    }
 
     /** Загружена ли неделя [offset]. */
     fun hasWeek(offset: Int): Boolean = weeks.containsKey(offset)
