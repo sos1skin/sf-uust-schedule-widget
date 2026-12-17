@@ -43,3 +43,14 @@ shots/
 ffmpeg.exe
 ffplay.exe
 ffprobe.exe
+
+# Локальные инструкции
+AGENTS.md
+
+# Ключи подписи релизных APK (чтобы случайно не утекли на GitHub)
+*.jks
+*.keystore
+keystore.properties
+
+# Кэш Kotlin (появляется в новых версиях AGP / Kotlin)
+.kotlin/
